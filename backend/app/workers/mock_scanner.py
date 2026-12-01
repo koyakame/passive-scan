@@ -16,19 +16,22 @@ from datetime import datetime, timezone
 from typing import Any, Final, Mapping
 
 from app.schemas.scan import CheckResult, ScanResult
-from app.scoring.engine import build_summary, points_for
+from app.scoring.engine import calculate_scan_summary, points_for
 from app.scoring.registry import CHECK_REGISTRY, SCHEMA_VERSION, Status
 
 #: Deterministic outcome per check; anything absent is a ``PASS``.
+#: Keyed by the canonical registry ids and deliberately cap-free: no
+#: ``WEB_TLS_CERT_VALIDITY`` / ``DOM_RDAP_EXPIRY_LOCK`` / ``MAIL_SPF_EXISTS`` +
+#: ``MAIL_DMARC_EXISTS`` pair is ``FAIL``, so the Step 2 fixtures stay stable.
 MOCK_STATUSES: Final[dict[str, Status]] = {
-    "MAIL_SPF_STRICT": "WARN",
+    "MAIL_SPF_SYNTAX_POLICY": "WARN",
     "MAIL_DMARC_POLICY": "FAIL",
-    "MAIL_MTA_STS": "WARN",
-    "WEB_CSP_PRESENT": "WARN",
-    "WEB_SECURITY_HEADERS": "FAIL",
-    "WEB_SERVER_HEADER_DISCLOSURE": "WARN",
-    "DOM_DNSSEC": "WARN",
-    "CT_SHADOW_ISSUANCE": "FAIL",
+    "MAIL_MTA_STS_TLS": "WARN",
+    "WEB_HEADER_CSP": "WARN",
+    "WEB_HEADER_CLICKJACK_MIME": "FAIL",
+    "WEB_INFO_LEAK_HEADERS": "WARN",
+    "DOM_DNSSEC_STATUS": "WARN",
+    "DOM_PUBLIC_TRUST_FILES": "FAIL",
 }
 
 
@@ -92,7 +95,7 @@ def build_mock_result(
         tenant_id=tenant_id,
         scanned_at=scanned_at or utc_timestamp(),
         cached=cached,
-        summary=build_summary(checks),
+        summary=calculate_scan_summary(checks),
         checks=checks,
     )
 

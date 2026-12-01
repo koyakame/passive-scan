@@ -21,15 +21,14 @@ from typing import Any, Mapping
 from arq.connections import ArqRedis, RedisSettings, create_pool
 from jsonschema import Draft202012Validator
 
-from app.core.config import Settings, get_settings
+from app.core.config import Settings, get_settings, resolve_shared_dir
 from app.core.store import JobStore, RedisJobStore
 from app.workers.mock_scanner import build_mock_result
 
 SCAN_JOB_NAME = "scan_job"
 
-#: ``app/workers/worker.py`` -> ``app/workers`` -> ``app`` -> ``backend`` -> repo root.
-REPO_ROOT = Path(__file__).resolve().parents[3]
-SCAN_RESULT_SCHEMA_PATH = REPO_ROOT / "shared" / "schemas" / "scan_result.schema.json"
+#: Contract path relative to the repository's ``shared/`` directory.
+SCAN_RESULT_SCHEMA_RELPATH = "schemas/scan_result.schema.json"
 
 logger = logging.getLogger(__name__)
 
@@ -38,9 +37,23 @@ class ScanResultInvalid(RuntimeError):
     """The assembled document violates ``scan_result.schema.json``."""
 
 
+def scan_result_schema_path() -> Path:
+    """Absolute path of the shared contract, valid on host and inside Docker.
+
+    Delegating to :func:`app.core.config.resolve_shared_dir` keeps the lookup
+    independent of the file layout (``<repo>/backend/app`` vs ``/app/app``), and
+    resolving it lazily means importing this module never requires the read-only
+    ``shared/`` mount to be present.
+    """
+    path = resolve_shared_dir() / SCAN_RESULT_SCHEMA_RELPATH
+    if not path.is_file():
+        raise FileNotFoundError(f"scan_result schema not found at {path}")
+    return path
+
+
 @lru_cache(maxsize=1)
 def scan_result_validator() -> Draft202012Validator:
-    schema = json.loads(SCAN_RESULT_SCHEMA_PATH.read_text(encoding="utf-8"))
+    schema = json.loads(scan_result_schema_path().read_text(encoding="utf-8"))
     return Draft202012Validator(schema)
 
 

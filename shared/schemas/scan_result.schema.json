@@ -21,7 +21,7 @@
       "type": "string",
       "description": "Contract version. Bump on any breaking change (check id set, weights, summary fields).",
       "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$",
-      "default": "1.0.0"
+      "default": "2.0.0"
     },
     "job_id": {
       "type": "string",
@@ -89,32 +89,32 @@
       "enum": [
         "CAP_WEB_TLS_CERT_VALIDITY_FAIL",
         "CAP_DOM_RDAP_EXPIRY_LOCK_FAIL",
-        "CAP_MAIL_SPF_DMARC_BOTH_FAIL"
+        "CAP_MAIL_SPF_AND_DMARC_MISSING"
       ]
     },
     "checkId": {
       "type": "string",
       "enum": [
         "MAIL_SPF_EXISTS",
-        "MAIL_SPF_STRICT",
+        "MAIL_SPF_SYNTAX_POLICY",
         "MAIL_DMARC_EXISTS",
         "MAIL_DMARC_POLICY",
-        "MAIL_DKIM_SELECTOR",
-        "MAIL_MX_HEALTH",
-        "MAIL_MTA_STS",
-        "WEB_TLS_CERT_VALIDITY",
-        "WEB_TLS_PROTOCOL_VERSION",
-        "WEB_HSTS_ENABLED",
-        "WEB_CSP_PRESENT",
-        "WEB_SECURITY_HEADERS",
+        "MAIL_DKIM_CONFIG",
+        "MAIL_MX_HYGIENE",
+        "MAIL_MTA_STS_TLS",
         "WEB_HTTPS_REDIRECT",
-        "WEB_SERVER_HEADER_DISCLOSURE",
+        "WEB_TLS_CERT_VALIDITY",
+        "WEB_TLS_PROTOCOL",
+        "WEB_HEADER_HSTS",
+        "WEB_HEADER_CLICKJACK_MIME",
+        "WEB_HEADER_CSP",
         "WEB_COOKIE_FLAGS",
+        "WEB_INFO_LEAK_HEADERS",
+        "DOM_CT_SUBDOMAIN_HYGIENE",
         "DOM_RDAP_EXPIRY_LOCK",
-        "DOM_DNSSEC",
-        "DOM_CAA_POLICY",
-        "DOM_NS_REDUNDANCY",
-        "CT_SHADOW_ISSUANCE"
+        "DOM_CAA_RECORD",
+        "DOM_DNSSEC_STATUS",
+        "DOM_PUBLIC_TRUST_FILES"
       ]
     },
     "summary": {

@@ -12,7 +12,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from app.scoring.registry import CHECK_IDS, Grade, Status
+from app.scoring.registry import CHECK_IDS, SCHEMA_VERSION, Grade, Status
 
 #: Exactly the 20 registered check ids (single source: app/scoring/registry.py).
 CheckId = Literal[*CHECK_IDS]
@@ -22,7 +22,7 @@ Tier = Literal["T0", "T1", "T2", "T3"]
 CapId = Literal[
     "CAP_WEB_TLS_CERT_VALIDITY_FAIL",
     "CAP_DOM_RDAP_EXPIRY_LOCK_FAIL",
-    "CAP_MAIL_SPF_DMARC_BOTH_FAIL",
+    "CAP_MAIL_SPF_AND_DMARC_MISSING",
 ]
 JobStatus = Literal["queued", "in_progress", "completed", "failed"]
 
@@ -114,7 +114,7 @@ class ScanSummary(_StrictModel):
 class ScanResult(_StrictModel):
     """Complete, tier-agnostic scan document (masking happens at presentation)."""
 
-    schema_version: str = Field(default="1.0.0", pattern=r"^[0-9]+\.[0-9]+\.[0-9]+$")
+    schema_version: str = Field(default=SCHEMA_VERSION, pattern=r"^[0-9]+\.[0-9]+\.[0-9]+$")
     job_id: str = Field(pattern=UUID_PATTERN)
     domain: str = Field(min_length=1, max_length=253, pattern=DOMAIN_PATTERN)
     tier: Tier

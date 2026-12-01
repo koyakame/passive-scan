@@ -8,6 +8,10 @@ arq==0.28.0
 redis==5.3.1
 httpx==0.29.0
 
+# Passive protocol clients (Step 3): DNS resolution and X.509/DKIM key parsing.
+dnspython==2.9.2
+cryptography==50.0.2
+
 # Test tooling: the image can run the offline suite as a smoke check.
 pytest==9.2.0
 pytest-asyncio==1.5.0

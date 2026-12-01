@@ -5,7 +5,14 @@ from __future__ import annotations
 import pytest
 
 from app.schemas.scan import CheckResult
-from app.scoring.engine import CAP_RULES, build_summary, grade_for, points_for, triggered_caps
+from app.scoring.engine import (
+    CAP_RULES,
+    build_summary,
+    calculate_scan_summary,
+    grade_for,
+    points_for,
+    triggered_caps,
+)
 from app.scoring.masker import MASKED_EVIDENCE, apply_tier_mask
 from app.scoring.registry import (
     CATEGORY_MAX,
@@ -74,7 +81,18 @@ def test_points_for(status: str, points_max: int, expected: int) -> None:
 
 @pytest.mark.parametrize(
     ("score", "grade"),
-    [(100, "A"), (90, "A"), (89, "B"), (80, "B"), (79, "C"), (60, "C"), (59, "D"), (40, "D"), (39, "F"), (0, "F")],
+    [
+        (100, "A"),
+        (90, "A"),
+        (89, "B"),
+        (75, "B"),
+        (74, "C"),
+        (60, "C"),
+        (59, "D"),
+        (40, "D"),
+        (39, "F"),
+        (0, "F"),
+    ],
 )
 def test_grade_thresholds(score: int, grade: str) -> None:
     assert grade_for(score) == grade
@@ -88,16 +106,17 @@ def test_all_pass_scores_one_hundred_without_caps():
 
 
 def test_na_checks_are_excluded_from_the_denominator():
-    summary = build_summary(_checks({"MAIL_SPF_EXISTS": "NA", "CT_SHADOW_ISSUANCE": "NA"}))
+    summary = calculate_scan_summary(_checks({"MAIL_SPF_EXISTS": "NA", "DOM_RDAP_EXPIRY_LOCK": "NA"}))
     assert summary.raw_score == 100
-    assert summary.category_scores.mail.earned == 32
+    assert summary.category_scores.mail.earned == 34  # 40 - 6
     assert summary.category_scores.mail.max == 40  # static ceiling never shrinks
+    assert summary.category_scores.domain.earned == 19  # 25 - 6
 
 
 def test_warn_earns_half_points():
-    summary = build_summary(_checks({"MAIL_SPF_EXISTS": "WARN"}))
-    assert summary.raw_score == (100 * 96) // 100
-    assert summary.category_scores.mail.earned == 36
+    summary = calculate_scan_summary(_checks({"MAIL_SPF_EXISTS": "WARN"}))
+    assert summary.raw_score == (100 * 97) // 100
+    assert summary.category_scores.mail.earned == 37
 
 
 def test_tls_failure_caps_the_score_at_59():
@@ -109,8 +128,11 @@ def test_tls_failure_caps_the_score_at_59():
 
 
 def test_both_mail_failures_apply_the_69_cap():
-    summary = build_summary(_checks({"MAIL_SPF_EXISTS": "FAIL", "MAIL_DMARC_EXISTS": "FAIL"}))
-    assert summary.applied_caps == ["CAP_MAIL_SPF_DMARC_BOTH_FAIL"]
+    summary = calculate_scan_summary(
+        _checks({"MAIL_SPF_EXISTS": "FAIL", "MAIL_DMARC_EXISTS": "FAIL"})
+    )
+    assert summary.raw_score == 88
+    assert summary.applied_caps == ["CAP_MAIL_SPF_AND_DMARC_MISSING"]
     assert summary.final_score == 69
     assert summary.grade == "C"
 
@@ -131,13 +153,36 @@ def test_caps_need_every_trigger_to_fail():
     assert triggered_caps(checks) == []
 
 
-def test_top_issues_are_ordered_by_weight_then_id_and_capped_at_three():
-    summary = build_summary(
-        _checks({"MAIL_MTA_STS": "FAIL", "WEB_HSTS_ENABLED": "FAIL", "DOM_CAA_POLICY": "FAIL", "MAIL_SPF_STRICT": "WARN"})
+def test_top_issues_are_fail_first_then_warn_by_weight_and_capped_at_three():
+    summary = calculate_scan_summary(
+        _checks(
+            {
+                "MAIL_MTA_STS_TLS": "FAIL",
+                "WEB_HEADER_HSTS": "FAIL",
+                "DOM_CAA_RECORD": "FAIL",
+                "MAIL_DMARC_POLICY": "WARN",  # heaviest WARN, yet the 3 FAILs fill every slot
+            }
+        )
     )
     ids = [issue.check_id for issue in summary.top_critical_issues]
     assert len(ids) == 3
-    assert ids == ["MAIL_SPF_STRICT", "DOM_CAA_POLICY", "WEB_HSTS_ENABLED"]
+    assert ids == ["DOM_CAA_RECORD", "MAIL_MTA_STS_TLS", "WEB_HEADER_HSTS"]
+
+
+def test_top_issues_fall_back_to_warn_checks():
+    summary = calculate_scan_summary(
+        _checks({"MAIL_DMARC_POLICY": "WARN", "WEB_INFO_LEAK_HEADERS": "WARN"})
+    )
+    assert [issue.check_id for issue in summary.top_critical_issues] == [
+        "MAIL_DMARC_POLICY",
+        "WEB_INFO_LEAK_HEADERS",
+    ]
+
+
+def test_build_summary_alias_matches_calculate_scan_summary():
+    """Regression guard for the container ImportError: both names must import."""
+    checks = _checks({"WEB_TLS_CERT_VALIDITY": "FAIL"})
+    assert build_summary(checks) == calculate_scan_summary(checks)
 
 
 # --- masking --------------------------------------------------------------

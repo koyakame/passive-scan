@@ -1,12 +1,17 @@
 # Active Context — Passive Scan (PS)
 
 ## Focus
-**Step 2 re-run — clean backend layout landed** (109 tests green, single `pytest` run).
+Container `ImportError` fixed; suite green (**111 passed**, 1 run). Step 3 still mid-task.
 
-## Landed & verified
-`app/core/{config,security,validators,ssrf,store}.py` (DNS SSRF guard, in-flight dedup) / `app/scoring/{registry,engine,masker}.py` / `app/schemas/scan.py` / `app/workers/{mock_scanner,worker}.py` / `app/api/v1/{health,scans}.py` (`/healthz`, `/readyz`, `/api/v1/scans`) / `app/main.py` / `app/ai_gateway/{base,openai_compat,router}.py`. Legacy `app/{config,security,store,worker,presentation}.py`, `ai_gateway/client.py` and 3 old tests deleted. New suites: `test_core`, `test_scoring`, `test_api`, `test_workers` (kept `test_ai_gateway`).
+## Landed (`py_compile` + `IMPORTS_OK`)
+`engine.build_summary` = thin alias of `calculate_scan_summary` (canonical name used in `app/`);
+`config.py` only passes `env_file` when readable (`_readable_env_file`) so an unreadable `.env`
+can no longer crash startup, and `resolve_shared_dir()` (`SHARED_DIR` or parent walk → `<repo>/shared`
+on host, `/app/shared` in Docker) replaces the layout-dependent `parents[3]`;
+`worker.scan_result_schema_path()` resolves it lazily; `mock_scanner.MOCK_STATUSES` remapped to
+canonical ids; contract refactor
+(20 ids/100 pts, `SCHEMA_VERSION=2.0.0`, `CAP_MAIL_SPF_AND_DMARC_MISSING`, A90/B75/C60/D40, FAIL-first
+issues) now reflected in `test_scoring.py`/`test_workers.py`.
 
-## Next task (resume here)
-1) Step 3: 20 check plugins under `app/checks/<category>/` + trilingual rule YAML; replace `mock_scanner` in `worker.scan_job`.
-2) Add mocked-network tests per check (httpx `MockTransport` + injected resolver).
-3) Step 4 golden fixtures; `engine.py` already implements the 3 caps + WARN rounding.
+## Resume, in order
+1) `app/net/{http_client,tls_client}.py` (+ restore `app/net/__init__` exports). 2) `app/checks/{base,runner}.py` + `mail/web/domain` plugins. 3) `worker.py` real pipeline behind `use_mock_scanner`. 4) Offline check/pipeline suites + `conftest` fixture `use_mock_scanner=True`. 5) `py_compile` sweep, one `pytest -v`, `progress.md`. Masking stays presentation-only (arch §9); `docs/architecture.md` §6/§7 tables still stale.

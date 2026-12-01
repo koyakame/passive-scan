@@ -9,6 +9,7 @@ import pytest
 
 from app.core.config import Settings
 from app.core.store import InMemoryJobStore
+from app.scoring.registry import SCHEMA_VERSION
 from app.workers import worker
 from app.workers.mock_scanner import MOCK_STATUSES, build_mock_result
 
@@ -34,7 +35,7 @@ def test_mock_scan_is_deterministic_and_complete():
     first = _document()
     assert first == _document()
     assert first["scanned_at"] == FIXED_TS
-    assert first["schema_version"] == "1.0.0"
+    assert first["schema_version"] == SCHEMA_VERSION
     assert len(first["checks"]) == 20
     assert sum(check["points_max"] for check in first["checks"]) == 100
     statuses = {check["id"]: check["status"] for check in first["checks"]}

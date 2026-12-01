@@ -6,8 +6,10 @@ Rules (locked, see memory-bank/systemPatterns.md):
   ``NA = 0`` and excluded from the denominator.
 * ``raw_score = floor(100 * Σearned / Σgradable_max)``, ``0`` when nothing is gradable.
 * ``final_score = min(raw_score, strictest triggered cap ceiling)``.
-* grades: A 90-100, B 80-89, C 60-79, D 40-59, F 0-39 (aligned with the caps:
+* grades: A 90-100, B 75-89, C 60-74, D 40-59, F 0-39 (aligned with the caps:
   59 -> D, 69 -> C).
+* ``top_critical_issues``: highest-weight ``FAIL`` checks first, ``WARN`` checks
+  fill the remaining slots, max 3.
 
 No wall clock, no randomness, no LLM: identical input => identical output.
 """
@@ -28,7 +30,7 @@ from app.schemas.scan import (
 )
 from app.scoring.registry import CHECKS_BY_ID, Grade, Status
 
-GRADE_THRESHOLDS: tuple[tuple[int, Grade], ...] = ((90, "A"), (80, "B"), (60, "C"), (40, "D"))
+GRADE_THRESHOLDS: tuple[tuple[int, Grade], ...] = ((90, "A"), (75, "B"), (60, "C"), (40, "D"))
 MAX_CRITICAL_ISSUES = 3
 
 
@@ -45,7 +47,7 @@ class CapRule:
 CAP_RULES: tuple[CapRule, ...] = (
     CapRule("CAP_WEB_TLS_CERT_VALIDITY_FAIL", 59, ("WEB_TLS_CERT_VALIDITY",)),
     CapRule("CAP_DOM_RDAP_EXPIRY_LOCK_FAIL", 59, ("DOM_RDAP_EXPIRY_LOCK",)),
-    CapRule("CAP_MAIL_SPF_DMARC_BOTH_FAIL", 69, ("MAIL_SPF_EXISTS", "MAIL_DMARC_EXISTS")),
+    CapRule("CAP_MAIL_SPF_AND_DMARC_MISSING", 69, ("MAIL_SPF_EXISTS", "MAIL_DMARC_EXISTS")),
 )
 
 
@@ -80,8 +82,16 @@ def triggered_caps(checks: Sequence[CheckResult]) -> list[CapRule]:
     return sorted(fired, key=lambda rule: (rule.ceiling, rule.id))
 
 
-def build_summary(checks: Sequence[CheckResult]) -> ScanSummary:
-    """Assemble the summary of a complete 20-check result."""
+def ranked_issues(checks: Sequence[CheckResult]) -> list[CheckResult]:
+    """``FAIL`` checks first (weight desc, id asc), then ``WARN``; at most 3."""
+    by_weight = lambda check: (-check.points_max, check.id)  # noqa: E731
+    fails = sorted((check for check in checks if check.status == "FAIL"), key=by_weight)
+    warns = sorted((check for check in checks if check.status == "WARN"), key=by_weight)
+    return [*fails, *warns][:MAX_CRITICAL_ISSUES]
+
+
+def calculate_scan_summary(checks: Sequence[CheckResult]) -> ScanSummary:
+    """Assemble the summary of a complete 20-check result (pure function)."""
     gradable = [check for check in checks if check.status != "NA"]
     gradable_max = sum(check.points_max for check in gradable)
     earned = sum(check.points_earned for check in gradable)
@@ -98,11 +108,6 @@ def build_summary(checks: Sequence[CheckResult]) -> ScanSummary:
         ),
     )
 
-    issues = sorted(
-        (check for check in checks if check.status in ("FAIL", "WARN")),
-        key=lambda check: (-check.points_max, check.id),
-    )[:MAX_CRITICAL_ISSUES]
-
     return ScanSummary(
         raw_score=raw_score,
         final_score=final_score,
@@ -116,6 +121,16 @@ def build_summary(checks: Sequence[CheckResult]) -> ScanSummary:
                 assignee_role=check.assignee_role,
                 rule_key=CHECKS_BY_ID[check.id].rule_key,
             )
-            for check in issues
+            for check in ranked_issues(checks)
         ],
     )
+
+
+def build_summary(checks: Sequence[CheckResult]) -> ScanSummary:
+    """Backward-compatible alias of :func:`calculate_scan_summary`.
+
+    Kept because ARQ workers, cached documents and the Step 2 test suite still
+    import the original name. It is a pure delegation — no second code path — so
+    both names always yield the identical, deterministic summary.
+    """
+    return calculate_scan_summary(checks)
