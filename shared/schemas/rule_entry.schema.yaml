@@ -1,0 +1,110 @@
+$schema: https://json-schema.org/draft/2020-12/schema
+$id: https://passive-scan.local/schemas/rule_entry.schema.yaml
+title: Passive Scan Rule Dictionary Entry
+description: >-
+  One dictionary entry per check and per firing status. Consumed by the deterministic
+  remediation renderer (Jinja2). Localized copy is required for ja, en and zh-HK.
+  business_impact selects which non-PASS status fires the rule: "fail" => FAIL, "warn" => WARN.
+type: object
+additionalProperties: false
+required:
+  - rule_id
+  - check_id
+  - version
+  - title
+  - description
+  - business_impact
+  - vendor_instruction
+  - effort_minutes
+  - required_context_vars
+properties:
+  rule_id:
+    type: string
+    description: Stable dictionary key, "<CATEGORY>-<CHECK_ID without prefix>", e.g. MAIL-SPF_EXISTS.
+    pattern: "^(MAIL|WEB|DOM|CT)-[A-Z0-9_]+$"
+  check_id:
+    type: string
+    description: Must match an id in scan_result.schema.json#/$defs/checkId.
+    pattern: "^(MAIL|WEB|DOM|CT)_[A-Z0-9_]+$"
+  version:
+    type: string
+    pattern: "^[0-9]+\\.[0-9]+\\.[0-9]+$"
+  title:
+    $ref: "#/$defs/localizedText"
+  description:
+    $ref: "#/$defs/localizedText"
+  business_impact:
+    type: string
+    enum: [fail, warn]
+  vendor_instruction:
+    type: object
+    additionalProperties: false
+    required: [ja, en, "zh-HK"]
+    properties:
+      ja:
+        $ref: "#/$defs/instruction"
+      en:
+        $ref: "#/$defs/instruction"
+      "zh-HK":
+        $ref: "#/$defs/instruction"
+  effort_minutes:
+    type: integer
+    description: Estimated remediation effort for the owner, used for prioritization.
+    minimum: 1
+    maximum: 480
+  required_context_vars:
+    type: array
+    description: >-
+      Jinja2 variables the renderer must supply from CheckResult.evidence.
+      Each name must exist in the rule's evidence object; a missing value renders as "N/A"
+      and never raises.
+    uniqueItems: true
+    maxItems: 12
+    items:
+      type: string
+      pattern: "^[a-z][a-z0-9_]{0,31}$"
+$defs:
+  localizedText:
+    type: object
+    additionalProperties: false
+    required: [ja, en, "zh-HK"]
+    properties:
+      ja:
+        type: string
+        minLength: 1
+        maxLength: 280
+      en:
+        type: string
+        minLength: 1
+        maxLength: 280
+      "zh-HK":
+        type: string
+        minLength: 1
+        maxLength: 280
+  instruction:
+    type: object
+    additionalProperties: false
+    required:
+      - subject_tag
+      - action_summary
+      - technical_spec
+      - verification_step
+    properties:
+      subject_tag:
+        type: string
+        description: Email subject tag, e.g. "[Action Required] SPF policy is soft".
+        maxLength: 120
+      action_summary:
+        type: string
+        description: One-paragraph non-technical instruction for the business owner.
+        maxLength: 400
+      technical_spec:
+        type: string
+        description: >-
+          Jinja2 template with the exact DNS/HTTP change. May only reference variables
+          listed in required_context_vars. Never exposed at T0.
+        maxLength: 4000
+      verification_step:
+        type: string
+        description: How the customer verifies the fix (e.g. re-run the free scan).
+        maxLength: 600

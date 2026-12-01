@@ -1,0 +1,71 @@
+# Passive Scan (PS) origin stack: Redis + FastAPI API + ARQ worker.
+# Secrets are never baked in: they come from backend/.env (git-ignored) or from
+# the platform secret store. The API port is published on loopback only; the
+# Cloudflare Tunnel remains the single entry point.
+name: passive-scan-backend
+
+x-app-env: &app-env
+  APP_ENV: ${APP_ENV:-production}
+  REDIS_URL: redis://redis:6379/0
+
+services:
+  redis:
+    image: redis:7-alpine
+    # In-memory only: job state is disposable and TTL-bound (RESULT_TTL_SECONDS).
+    command:
+      [
+        "redis-server",
+        "--maxmemory",
+        "128mb",
+        "--maxmemory-policy",
+        "allkeys-lru",
+        "--save",
+        "",
+        "--appendonly",
+        "no",
+      ]
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    mem_limit: 192m
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+    env_file:
+      # Optional so a fresh clone builds without a local .env file.
+      - path: .env
+        required: false
+    environment: *app-env
+    ports:
+      # Loopback-only publication: never reachable from the network.
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - ../shared:/app/shared:ro
+    depends_on:
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+    mem_limit: 512m
+
+  worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    command: ["arq", "app.workers.worker.WorkerSettings"]
+    env_file:
+      - path: .env
+        required: false
+    environment: *app-env
+    volumes:
+      - ../shared:/app/shared:ro
+    depends_on:
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+    mem_limit: 1g

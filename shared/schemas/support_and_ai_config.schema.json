@@ -1,0 +1,117 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://passive-scan.local/schemas/support_and_ai_config.schema.json",
+  "title": "Passive Scan Support and AI Runtime Configuration",
+  "description": "Runtime configuration for the three orthogonal axes: service tiers (feature flags), support channels (S0-S3) and AI inference routing (cloud/hybrid/local). Defaults keep T0 + S0 + cloud-only operational, and no axis requires another axis to ship.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["feature_flags", "support_channels", "ai_gateway"],
+  "properties": {
+    "feature_flags": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "t0_enabled",
+        "t1_billing_enabled",
+        "t2_monitoring_enabled",
+        "t3_tenants_enabled"
+      ],
+      "properties": {
+        "t0_enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "T0 free quick audit. Must stay true for the public funnel; T0 has no billing dependency."
+        },
+        "t1_billing_enabled": {
+          "type": "boolean",
+          "default": false,
+          "description": "Enables T1 billing, report unlock, PDF and 7-day history. Independent of T2/T3."
+        },
+        "t2_monitoring_enabled": {
+          "type": "boolean",
+          "default": false,
+          "description": "Enables scheduled rescans, diff alerts and R2 archive. Independent of T3."
+        },
+        "t3_tenants_enabled": {
+          "type": "boolean",
+          "default": false,
+          "description": "Enables partner tenants, white-label and partner API. tenant_id stays 'default' when false."
+        }
+      }
+    },
+    "support_channels": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["active_level", "confidence_threshold", "blocked_intents"],
+      "properties": {
+        "active_level": {
+          "type": "string",
+          "enum": ["S0", "S1", "S2", "S3"],
+          "default": "S0",
+          "description": "Highest enabled support channel. S0 (structured form, no AI) is always available as fallback."
+        },
+        "confidence_threshold": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 0.85,
+          "description": "AI answers below this confidence must escalate to a human."
+        },
+        "blocked_intents": {
+          "type": "array",
+          "description": "Intents the AI must never promise or execute; always escalate. Adding a value requires a safety review and a schema change.",
+          "default": ["refund_promise", "legal_guarantee", "manual_server_fix"],
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "enum": ["refund_promise", "legal_guarantee", "manual_server_fix"]
+          }
+        }
+      }
+    },
+    "ai_gateway": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["mode", "task_routes", "fallback_to_cloud", "local_timeout_ms"],
+      "properties": {
+        "mode": {
+          "type": "string",
+          "enum": ["cloud", "hybrid", "local"],
+          "default": "cloud",
+          "description": "cloud = all tasks on cloud API; hybrid = per-task task_routes; local = all tasks on the local LLM endpoint."
+        },
+        "task_routes": {
+          "type": "object",
+          "description": "Consulted in hybrid mode. Values use '<cloud|local>:<model>' notation.",
+          "additionalProperties": false,
+          "required": ["email_triage", "email_reply", "text_chat", "voice_chat"],
+          "properties": {
+            "email_triage": { "$ref": "#/$defs/providerTarget" },
+            "email_reply": { "$ref": "#/$defs/providerTarget" },
+            "text_chat": { "$ref": "#/$defs/providerTarget" },
+            "voice_chat": { "$ref": "#/$defs/providerTarget" }
+          }
+        },
+        "fallback_to_cloud": {
+          "type": "boolean",
+          "default": true,
+          "description": "When true, a local timeout or outage transparently retries on the cloud endpoint."
+        },
+        "local_timeout_ms": {
+          "type": "integer",
+          "minimum": 100,
+          "maximum": 60000,
+          "default": 3000,
+          "description": "Circuit-breaker threshold for local inference, in milliseconds."
+        }
+      }
+    }
+  },
+  "$defs": {
+    "providerTarget": {
+      "type": "string",
+      "pattern": "^(cloud|local):[A-Za-z0-9][A-Za-z0-9._:/-]*$",
+      "description": "Provider target, e.g. 'local:qwen2.5-7b-instruct' or 'cloud:gpt-4o-mini'."
+    }
+  }
+}

@@ -1,0 +1,46 @@
+#!/usr/bin/env python3
+import json
+import re
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).parent))
+from _guard_lib import emit, load_state, save_state
+
+
+def extract_prompt(data: dict) -> str:
+    if isinstance(data.get("userPromptSubmit"), dict):
+        return str(data["userPromptSubmit"].get("prompt", ""))
+    return str(data.get("prompt", ""))
+
+
+def main() -> None:
+    try:
+        data = json.load(sys.stdin)
+    except Exception:
+        emit()
+        return
+
+    task_id = data.get("taskId", "default")
+    prompt = extract_prompt(data)
+    state = load_state(task_id)
+
+    has_url = bool(re.search(r"https?://", prompt))
+    explicit_search = bool(re.search(r"(\bsearch\b|検索|調べて|調査して)", prompt, re.IGNORECASE))
+
+    state["has_user_url"] = has_url
+    state["explicit_search"] = explicit_search
+    save_state(task_id, state)
+
+    if has_url and not explicit_search:
+        emit(
+            cancel=False,
+            context="[HOOK URL CONTEXT] Reference URL(s) already supplied in user prompt. Use the provided URL content directly; external SearXNG searches are locked for this turn.",
+        )
+        return
+
+    emit(cancel=False)
+
+
+if __name__ == "__main__":
+    main()

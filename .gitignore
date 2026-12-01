@@ -1,0 +1,58 @@
+# ---------------------------------------------------------------------------
+# Secrets & environment (never commit real values)
+# ---------------------------------------------------------------------------
+.env
+.env.*
+!.env.example
+.dev.vars
+.dev.vars.*
+
+# Cloudflare Wrangler local state
+.wrangler/
+
+# ---------------------------------------------------------------------------
+# Python
+# ---------------------------------------------------------------------------
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+coverage.xml
+htmlcov/
+
+# ---------------------------------------------------------------------------
+# Node / Astro / frontend build output
+# ---------------------------------------------------------------------------
+node_modules/
+dist/
+.astro/
+.output/
+npm-debug.log*
+pnpm-debug.log*
+yarn-error.log*
+
+# ---------------------------------------------------------------------------
+# Local Redis persistence (never commit dumps)
+# ---------------------------------------------------------------------------
+dump.rdb
+*.rdb
+appendonly.aof
+appendonlydir/
+
+# ---------------------------------------------------------------------------
+# Local scratch space (pip build temp dirs, dry-run scripts) — never committed
+# ---------------------------------------------------------------------------
+.tmp/
+
+# ---------------------------------------------------------------------------
+*.log
+.DS_Store
+.idea/
+.vscode/

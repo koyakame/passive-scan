@@ -1,0 +1,169 @@
+#!/usr/bin/env python3
+import json
+import re
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).parent))
+from _guard_lib import (
+    CACHE_PROTECTED_PATTERNS,
+    DANGEROUS_CMD_PATTERNS,
+    SECRET_PATH_PATTERNS,
+    emit,
+    is_outside_workspace,
+    load_state,
+    matches_any,
+    save_state,
+)
+
+TEST_CMD_REGEX = re.compile(
+    r"\b(pytest|npm\s+test|pnpm\s+test|yarn\s+test|vitest|jest|cargo\s+test|go\s+test|unittest)\b",
+    re.IGNORECASE,
+)
+
+
+def extract_tool_info(data: dict) -> tuple[str, dict]:
+    if "preToolUse" in data and isinstance(data["preToolUse"], dict):
+        tool = data["preToolUse"].get("toolName", "")
+        params = data["preToolUse"].get("parameters", {})
+    elif "tool_call" in data and isinstance(data["tool_call"], dict):
+        tool = data["tool_call"].get("name", "")
+        params = data["tool_call"].get("input", {})
+    else:
+        return "", {}
+    if isinstance(params, str):
+        try:
+            params = json.loads(params)
+        except Exception:
+            params = {"raw": params}
+    return tool, params if isinstance(params, dict) else {}
+
+
+def parse_mcp_call(tool: str, params: dict) -> tuple[bool, str, str]:
+    """Support both legacy 'use_mcp_tool' and modern 'mcp__<server>__<tool>' formats."""
+    t_lower = tool.lower()
+    if t_lower == "use_mcp_tool":
+        return (
+            True,
+            str(params.get("server_name", "")).lower(),
+            str(params.get("tool_name", "")).lower(),
+        )
+    if t_lower.startswith("mcp__"):
+        parts = t_lower.split("__", 2)
+        server = parts[1] if len(parts) > 1 else ""
+        m_tool = parts[2] if len(parts) > 2 else ""
+        return True, server, m_tool
+    return False, "", ""
+
+
+def main() -> None:
+    try:
+        data = json.load(sys.stdin)
+    except Exception:
+        emit()
+        return
+
+    task_id = data.get("taskId", "default")
+    roots = data.get("workspaceRoots", [])
+    tool, params = extract_tool_info(data)
+    state = load_state(task_id)
+
+    # 1. Block browser_action
+    if tool == "browser_action":
+        emit(
+            cancel=True,
+            error="Blocked by 30-web-research-policy: browser_action is disabled.",
+            context="[HOOK BLOCKED] Do NOT use browser_action. Rely on @url context or local SearXNG MCP.",
+        )
+        return
+
+    # 2. File Security, Prefix Cache Guard, and 2-Strike Edit Limit
+    target_path = params.get("path") or params.get("file_path") or ""
+    if target_path:
+        if is_outside_workspace(target_path, roots) or matches_any(target_path, SECRET_PATH_PATTERNS):
+            emit(
+                cancel=True,
+                error=f"Blocked by 70-security-policy: Access to '{target_path}' is forbidden.",
+                context=f"[HOOK SECURITY BLOCK] Access to '{target_path}' is strictly prohibited.",
+            )
+            return
+
+        if tool in ("write_to_file", "replace_in_file", "edit_file"):
+            if matches_any(target_path, CACHE_PROTECTED_PATTERNS):
+                emit(
+                    cancel=True,
+                    error="Blocked by Prefix Cache Guard: Do not edit .clinerules/ mid-task.",
+                    context="[HOOK CACHE GUARD] Modifying .clinerules/ invalidates DeepSeek Prefix Caching. Keep rules static; update memory-bank/activeContext.md instead if needed.",
+                )
+                return
+
+            edits = state.setdefault("file_edits", {})
+            count = edits.get(target_path, 0) + 1
+            if count > 3:
+                emit(
+                    cancel=True,
+                    error=f"Blocked by 40-loop-and-token-control: Too many edits to {target_path}.",
+                    context=f"[HOOK 2-STRIKE STOP] Edited '{target_path}' 3 times without resolution. STOP and report using the 5-bullet escalation format.",
+                )
+                return
+            edits[target_path] = count
+            save_state(task_id, state)
+
+    # 3. MCP Guards: Block memory.read_graph & Enforce SearXNG Cap / @url Lock
+    is_mcp, server_name, m_tool_name = parse_mcp_call(tool, params)
+    if is_mcp:
+        if m_tool_name == "read_graph" or tool.lower().endswith("__read_graph"):
+            emit(
+                cancel=True,
+                error="Blocked: memory read_graph is disabled to prevent token bloat.",
+                context="[HOOK BLOCKED] Do NOT call read_graph. Use search_nodes or open_nodes with specific queries instead.",
+            )
+            return
+
+        if "search" in m_tool_name or "searxng" in server_name:
+            if state.get("has_user_url") and not state.get("explicit_search"):
+                emit(
+                    cancel=True,
+                    error="Blocked by @url Context Rule: Official URL already provided by user.",
+                    context="[HOOK URL LOCK] The user already supplied reference URL(s) via @url. Do NOT run web searches; use the provided URL context directly.",
+                )
+                return
+            if state["search_count"] >= 2:
+                emit(
+                    cancel=True,
+                    error="Blocked by 30-web-research-policy: Max 2 web searches per task reached.",
+                    context="[HOOK BUDGET REACHED] Max 2 SearXNG searches reached. Complete the task with existing context or ask the user.",
+                )
+                return
+            state["search_count"] += 1
+            save_state(task_id, state)
+
+    # 4. Shell Command Guard & Test Cap
+    if tool in ("execute_command", "run_commands"):
+        cmds = params.get("commands") if isinstance(params.get("commands"), list) else [params.get("command", "")]
+        joined_cmd = " && ".join(str(c) for c in cmds if c)
+
+        if matches_any(joined_cmd, DANGEROUS_CMD_PATTERNS) or matches_any(joined_cmd, SECRET_PATH_PATTERNS):
+            emit(
+                cancel=True,
+                error="Blocked by 50/70 policy: Forbidden shell command or secret access.",
+                context="[HOOK SECURITY BLOCK] Command blocked (touches secrets, env dump, external network, or restricted git operation).",
+            )
+            return
+
+        if TEST_CMD_REGEX.search(joined_cmd):
+            if state["test_count"] >= 1:
+                emit(
+                    cancel=True,
+                    error="Blocked by 20-testing-policy: Max 1 test execution per task reached.",
+                    context="[HOOK TEST CAP] Test suite already executed once. Do NOT re-run tests. Rely on VS Code @problems diagnostics or ask the user.",
+                )
+                return
+            state["test_count"] += 1
+            save_state(task_id, state)
+
+    emit(cancel=False)
+
+
+if __name__ == "__main__":
+    main()

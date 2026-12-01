@@ -1,0 +1,69 @@
+#!/usr/bin/env python3
+import json
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).parent))
+from _guard_lib import SECRET_VALUE_PATTERNS, emit, load_state, matches_any, save_state
+
+
+def main() -> None:
+    try:
+        data = json.load(sys.stdin)
+    except Exception:
+        emit()
+        return
+
+    task_id = data.get("taskId", "default")
+    post = data.get("postToolUse", {}) if isinstance(data.get("postToolUse"), dict) else {}
+    tool = post.get("toolName", "")
+    params = post.get("parameters", {})
+    result_text = str(post.get("result", ""))
+    success = post.get("success", True)
+
+    state = load_state(task_id)
+    state["tool_calls"] = state.get("tool_calls", 0) + 1
+    notes = []
+
+    # 1. Secret Leak Detection in Tool Output
+    if result_text and matches_any(result_text, SECRET_VALUE_PATTERNS):
+        notes.append(
+            "[HOOK DLP WARNING] Potential credential detected in output. NEVER echo or log secrets in your response."
+        )
+
+    # 2. Nudge @problems diagnostics instead of running test suites after edits
+    if success and tool in ("write_to_file", "replace_in_file", "edit_file"):
+        notes.append(
+            "[HOOK VERIFY HINT] Avoid running test suites just to check types/syntax; rely on VS Code @problems diagnostics or static inspection."
+        )
+
+    # 3. 2-Strike Failure Tracker for Commands
+    if tool in ("execute_command", "run_commands"):
+        cmd_key = str(params.get("command") or params.get("commands") or "cmd")[:80]
+        failures = state.setdefault("cmd_failures", {})
+        if not success:
+            failures[cmd_key] = failures.get(cmd_key, 0) + 1
+            if failures[cmd_key] >= 2:
+                notes.append(
+                    "[HOOK 2-STRIKE ALERT] Command failed 2 consecutive times. STOP immediately and escalate using the 5-bullet format in 40-loop-and-token-control.md."
+                )
+        else:
+            failures[cmd_key] = 0
+
+        if len(result_text) > 4000:
+            notes.append(
+                "[HOOK TOKEN NOTE] Large CLI output (>4000 chars). Pipe future commands through `rtk` or `| tail -n 40`."
+            )
+
+    # 4. Context Bloat & Prefix Cache Reset Nudge
+    if state["tool_calls"] in (12, 16, 20):
+        notes.append(
+            f"[HOOK SESSION RESET] {state['tool_calls']} tool calls reached. Finish the current atomic change, update memory-bank/activeContext.md (max 10 lines), and advise the user to start a 'New Task' to maximize Prefix Caching."
+        )
+
+    save_state(task_id, state)
+    emit(cancel=False, context=" ".join(notes))
+
+
+if __name__ == "__main__":
+    main()

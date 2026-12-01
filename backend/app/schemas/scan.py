@@ -1,0 +1,179 @@
+"""API + domain models (Pydantic v2).
+
+``ScanResult`` is a faithful mirror of ``shared/schemas/scan_result.schema.json``
+(required fields, enums, patterns, 20 checks, 3 critical issues, caps); the test
+suite validates the serialized document against the JSON Schema itself, so the
+two contracts cannot drift apart silently.
+"""
+
+from __future__ import annotations
+
+from typing import Any, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+from app.scoring.registry import CHECK_IDS, Grade, Status
+
+#: Exactly the 20 registered check ids (single source: app/scoring/registry.py).
+CheckId = Literal[*CHECK_IDS]
+Category = Literal["mail", "web", "domain"]
+AssigneeRole = Literal["dns_admin", "web_vendor", "internal_ops"]
+Tier = Literal["T0", "T1", "T2", "T3"]
+CapId = Literal[
+    "CAP_WEB_TLS_CERT_VALIDITY_FAIL",
+    "CAP_DOM_RDAP_EXPIRY_LOCK_FAIL",
+    "CAP_MAIL_SPF_DMARC_BOTH_FAIL",
+]
+JobStatus = Literal["queued", "in_progress", "completed", "failed"]
+
+#: Hostname shape of the shared contract. The ``{1,253}`` lookahead of the JSON
+#: Schema is expressed as ``max_length=253`` below: pydantic-core uses the Rust
+#: regex engine, which has no look-around support.
+DOMAIN_PATTERN = r"^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$"
+TENANT_PATTERN = r"^[a-z0-9][a-z0-9_-]{0,63}$"
+RULE_KEY_PATTERN = r"^(MAIL|WEB|DOM|CT)-[A-Z0-9_]+$"
+UUID_PATTERN = r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+
+CHECK_COUNT = len(CHECK_IDS)
+MAX_CRITICAL_ISSUES = 3
+
+
+class _StrictModel(BaseModel):
+    """Reject unknown keys, mirroring ``additionalProperties: false``."""
+
+    model_config = ConfigDict(extra="forbid")
+
+
+class CheckResult(_StrictModel):
+    id: CheckId
+    category: Category
+    status: Status
+    points_earned: int = Field(ge=0, le=10)
+    points_max: int = Field(ge=1, le=10)
+    assignee_role: AssigneeRole
+    evidence: dict[str, Any]
+    masked: bool = False
+    duration_ms: int = Field(default=0, ge=0)
+    error: str | None = Field(default=None, max_length=500)
+
+    @model_validator(mode="after")
+    def _fail_scores_zero(self) -> "CheckResult":
+        if self.status == "FAIL" and self.points_earned != 0:
+            raise ValueError("status=FAIL requires points_earned=0")
+        return self
+
+
+class _CategoryScore(_StrictModel):
+    earned: int = Field(ge=0)
+    max: int = Field(ge=0)
+
+
+class CategoryScoreMail(_CategoryScore):
+    earned: int = Field(ge=0, le=40)
+    max: Literal[40] = 40
+
+
+class CategoryScoreWeb(_CategoryScore):
+    earned: int = Field(ge=0, le=35)
+    max: Literal[35] = 35
+
+
+class CategoryScoreDomain(_CategoryScore):
+    earned: int = Field(ge=0, le=25)
+    max: Literal[25] = 25
+
+
+class CategoryScores(_StrictModel):
+    mail: CategoryScoreMail
+    web: CategoryScoreWeb
+    domain: CategoryScoreDomain
+
+
+class CriticalIssue(_StrictModel):
+    check_id: CheckId
+    category: Category
+    assignee_role: AssigneeRole
+    rule_key: str = Field(pattern=RULE_KEY_PATTERN)
+
+
+class ScanSummary(_StrictModel):
+    raw_score: int = Field(ge=0, le=100)
+    final_score: int = Field(ge=0, le=100)
+    grade: Grade
+    applied_caps: list[CapId] = Field(default_factory=list)
+    category_scores: CategoryScores
+    top_critical_issues: list[CriticalIssue] = Field(default_factory=list, max_length=MAX_CRITICAL_ISSUES)
+
+    @model_validator(mode="after")
+    def _cap_never_raises_the_score(self) -> "ScanSummary":
+        if self.final_score > self.raw_score:
+            raise ValueError("final_score must not exceed raw_score")
+        return self
+
+
+class ScanResult(_StrictModel):
+    """Complete, tier-agnostic scan document (masking happens at presentation)."""
+
+    schema_version: str = Field(default="1.0.0", pattern=r"^[0-9]+\.[0-9]+\.[0-9]+$")
+    job_id: str = Field(pattern=UUID_PATTERN)
+    domain: str = Field(min_length=1, max_length=253, pattern=DOMAIN_PATTERN)
+    tier: Tier
+    tenant_id: str = Field(default="default", pattern=TENANT_PATTERN)
+    scanned_at: str = Field(pattern=r"Z$")  # ISO 8601 UTC
+    cached: bool = False
+    summary: ScanSummary
+    checks: list[CheckResult] = Field(min_length=CHECK_COUNT, max_length=CHECK_COUNT)
+
+    @model_validator(mode="after")
+    def _checks_are_unique(self) -> "ScanResult":
+        ids = [check.id for check in self.checks]
+        if len(set(ids)) != len(ids):
+            raise ValueError("checks must not contain duplicate ids")
+        return self
+
+
+class ScanRequest(_StrictModel):
+    """Body of ``POST /api/v1/scans``."""
+
+    domain: str = Field(min_length=1, max_length=2048)
+    tier: Tier = "T0"
+    tenant_id: str = Field(default="default", pattern=TENANT_PATTERN)
+
+
+class ScanJobAccepted(_StrictModel):
+    """``202`` body returned when a job is queued."""
+
+    job_id: str = Field(pattern=UUID_PATTERN)
+    status: JobStatus = "queued"
+    domain: str
+    tier: Tier
+    poll_url: str
+
+
+class ScanJobStatusResponse(_StrictModel):
+    """``GET /api/v1/scans/{job_id}`` body."""
+
+    job_id: str
+    status: JobStatus
+    domain: str | None = None
+    tier: Tier | None = None
+    result: ScanResult | None = None
+    error_code: str | None = None
+
+
+__all__ = [
+    "AssigneeRole",
+    "CapId",
+    "Category",
+    "CategoryScores",
+    "CheckId",
+    "CheckResult",
+    "CriticalIssue",
+    "JobStatus",
+    "ScanJobAccepted",
+    "ScanJobStatusResponse",
+    "ScanRequest",
+    "ScanResult",
+    "ScanSummary",
+    "Tier",
+]

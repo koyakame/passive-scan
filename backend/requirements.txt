@@ -1,0 +1,14 @@
+# Passive Scan origin — runtime + test dependencies.
+# Exact pins mirror the versions installed in backend/.venv (python 3.12.3).
+fastapi==0.165.0
+uvicorn[standard]==0.55.0
+pydantic==2.14.4
+pydantic-settings==2.16.3
+arq==0.28.0
+redis==5.3.1
+httpx==0.29.0
+
+# Test tooling: the image can run the offline suite as a smoke check.
+pytest==9.2.0
+pytest-asyncio==1.5.0
+jsonschema==4.26.0

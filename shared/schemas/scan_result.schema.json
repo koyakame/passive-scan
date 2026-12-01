@@ -1,0 +1,281 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://passive-scan.local/schemas/scan_result.schema.json",
+  "title": "Passive Scan Result",
+  "description": "Unified output contract for one Passive Scan (PS) job. Each check plugin returns a CheckResult validating against #/$defs/check; the scoring engine assembles the full document. Tier only controls presentation (apply_tier_view), never the computed values.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "job_id",
+    "domain",
+    "tier",
+    "tenant_id",
+    "scanned_at",
+    "cached",
+    "summary",
+    "checks"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "description": "Contract version. Bump on any breaking change (check id set, weights, summary fields).",
+      "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$",
+      "default": "1.0.0"
+    },
+    "job_id": {
+      "type": "string",
+      "format": "uuid",
+      "description": "Internal scan job identifier (UUID)."
+    },
+    "domain": {
+      "type": "string",
+      "description": "Normalized target: lowercase ASCII hostname, no scheme, no path, no trailing dot.",
+      "minLength": 1,
+      "maxLength": 253,
+      "pattern": "^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,63}$"
+    },
+    "tier": {
+      "type": "string",
+      "description": "Presentation tier. T0-T2 are deterministic; T3 adds co-branding and phased AI email support only.",
+      "enum": ["T0", "T1", "T2", "T3"]
+    },
+    "tenant_id": {
+      "type": "string",
+      "description": "Reserved for T3 partner co-branding; 'default' for direct customers.",
+      "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+      "default": "default"
+    },
+    "scanned_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Scan completion time, ISO 8601 UTC.",
+      "pattern": "Z$"
+    },
+    "cached": {
+      "type": "boolean",
+      "description": "True when served from the 24h KV cache instead of a fresh job."
+    },
+    "summary": { "$ref": "#/$defs/summary" },
+    "checks": {
+      "type": "array",
+      "description": "Exactly the 20 registered checks, one entry each (NA when a check could not complete).",
+      "minItems": 20,
+      "maxItems": 20,
+      "items": { "$ref": "#/$defs/check" },
+      "$comment": "ID uniqueness and registry consistency are asserted by the scoring layer tests."
+    }
+  },
+  "$defs": {
+    "category": {
+      "type": "string",
+      "enum": ["mail", "web", "domain"],
+      "description": "'domain' covers both DOM_* (DNS/RDAP) and CT_* (Certificate Transparency) checks."
+    },
+    "status": {
+      "type": "string",
+      "enum": ["PASS", "WARN", "FAIL", "NA"]
+    },
+    "assigneeRole": {
+      "type": "string",
+      "enum": ["dns_admin", "web_vendor", "internal_ops"]
+    },
+    "grade": {
+      "type": "string",
+      "enum": ["A", "B", "C", "D", "F"]
+    },
+    "capId": {
+      "type": "string",
+      "enum": [
+        "CAP_WEB_TLS_CERT_VALIDITY_FAIL",
+        "CAP_DOM_RDAP_EXPIRY_LOCK_FAIL",
+        "CAP_MAIL_SPF_DMARC_BOTH_FAIL"
+      ]
+    },
+    "checkId": {
+      "type": "string",
+      "enum": [
+        "MAIL_SPF_EXISTS",
+        "MAIL_SPF_STRICT",
+        "MAIL_DMARC_EXISTS",
+        "MAIL_DMARC_POLICY",
+        "MAIL_DKIM_SELECTOR",
+        "MAIL_MX_HEALTH",
+        "MAIL_MTA_STS",
+        "WEB_TLS_CERT_VALIDITY",
+        "WEB_TLS_PROTOCOL_VERSION",
+        "WEB_HSTS_ENABLED",
+        "WEB_CSP_PRESENT",
+        "WEB_SECURITY_HEADERS",
+        "WEB_HTTPS_REDIRECT",
+        "WEB_SERVER_HEADER_DISCLOSURE",
+        "WEB_COOKIE_FLAGS",
+        "DOM_RDAP_EXPIRY_LOCK",
+        "DOM_DNSSEC",
+        "DOM_CAA_POLICY",
+        "DOM_NS_REDUNDANCY",
+        "CT_SHADOW_ISSUANCE"
+      ]
+    },
+    "summary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "raw_score",
+        "final_score",
+        "grade",
+        "applied_caps",
+        "category_scores",
+        "top_critical_issues"
+      ],
+      "properties": {
+        "raw_score": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100,
+          "description": "floor(100 * sum(points_earned over non-NA checks) / sum(points_max over non-NA checks)); 0 when no check is gradable."
+        },
+        "final_score": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100,
+          "description": "min(raw_score, strictest applicable cap ceiling). Never greater than raw_score."
+        },
+        "grade": { "$ref": "#/$defs/grade" },
+        "applied_caps": {
+          "type": "array",
+          "description": "Identifiers of caps whose trigger fired, ordered by ceiling ascending then id.",
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/capId" }
+        },
+        "category_scores": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["mail", "web", "domain"],
+          "properties": {
+            "mail": { "$ref": "#/$defs/categoryScoreMail" },
+            "web": { "$ref": "#/$defs/categoryScoreWeb" },
+            "domain": { "$ref": "#/$defs/categoryScoreDomain" }
+          }
+        },
+        "top_critical_issues": {
+          "type": "array",
+          "description": "At most 3 FAIL/WARN checks for the T0 hook, ordered by points_max descending then id ascending.",
+          "maxItems": 3,
+          "items": { "$ref": "#/$defs/criticalIssue" }
+        }
+      }
+    },
+    "criticalIssue": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["check_id", "category", "assignee_role", "rule_key"],
+      "properties": {
+        "check_id": { "$ref": "#/$defs/checkId" },
+        "category": { "$ref": "#/$defs/category" },
+        "assignee_role": { "$ref": "#/$defs/assigneeRole" },
+        "rule_key": {
+          "type": "string",
+          "description": "Rule dictionary key (rule_id), e.g. 'MAIL-SPF_EXISTS'.",
+          "pattern": "^(MAIL|WEB|DOM|CT)-[A-Z0-9_]+$"
+        }
+      }
+    },
+    "categoryScoreMail": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["earned", "max"],
+      "properties": {
+        "earned": { "type": "integer", "minimum": 0, "maximum": 40 },
+        "max": {
+          "const": 40,
+          "description": "Static allocation; does not shrink when checks return NA."
+        }
+      }
+    },
+    "categoryScoreWeb": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["earned", "max"],
+      "properties": {
+        "earned": { "type": "integer", "minimum": 0, "maximum": 35 },
+        "max": {
+          "const": 35,
+          "description": "Static allocation; does not shrink when checks return NA."
+        }
+      }
+    },
+    "categoryScoreDomain": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["earned", "max"],
+      "properties": {
+        "earned": { "type": "integer", "minimum": 0, "maximum": 25 },
+        "max": {
+          "const": 25,
+          "description": "Static allocation; does not shrink when checks return NA."
+        }
+      }
+    },
+    "check": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "category",
+        "status",
+        "points_earned",
+        "points_max",
+        "assignee_role",
+        "evidence",
+        "masked",
+        "duration_ms",
+        "error"
+      ],
+      "properties": {
+        "id": { "$ref": "#/$defs/checkId" },
+        "category": { "$ref": "#/$defs/category" },
+        "status": { "$ref": "#/$defs/status" },
+        "points_earned": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 10,
+          "description": "PASS = points_max; WARN = floor(points_max * 0.5); FAIL = 0; NA = 0 (excluded from the denominator)."
+        },
+        "points_max": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10,
+          "description": "Static weight from the check registry."
+        },
+        "assignee_role": { "$ref": "#/$defs/assigneeRole" },
+        "evidence": {
+          "type": "object",
+          "description": "Machine-readable facts for the report. JSON primitives/arrays/objects only; never PII. Redacted by apply_tier_view for T0.",
+          "additionalProperties": true
+        },
+        "masked": {
+          "type": "boolean",
+          "description": "True when redacted for public presentation (T0). The origin always stores masked=false."
+        },
+        "duration_ms": { "type": "integer", "minimum": 0 },
+        "error": {
+          "type": ["string", "null"],
+          "maxLength": 500,
+          "description": "Machine-readable error code when status=NA (e.g. DNS_TIMEOUT, RDAP_RATE_LIMITED); null otherwise."
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": { "status": { "const": "FAIL" } },
+            "required": ["status"]
+          },
+          "then": {
+            "properties": { "points_earned": { "const": 0 } }
+          }
+        }
+      ]
+    }
+  }
+}

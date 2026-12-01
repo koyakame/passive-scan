@@ -1,0 +1,81 @@
+# Passive Scan (PS) origin stack — file only in Step 2.
+# Lifecycle is owned by `proxmox-admin`; `devagent` never runs `docker compose up`.
+name: passive-scan
+
+x-origin-env: &origin-env
+  APP_ENV: ${APP_ENV:-production}
+  REDIS_URL: redis://redis:6379/0
+  WORKER_CONCURRENCY: ${WORKER_CONCURRENCY:-4}
+  SCAN_TIMEOUT_SECONDS: ${SCAN_TIMEOUT_SECONDS:-60}
+  INTERNAL_API_SECRET: ${INTERNAL_API_SECRET:?INTERNAL_API_SECRET must be injected from /etc/secrets}
+  ENABLE_T1_BILLING: ${ENABLE_T1_BILLING:-false}
+  ENABLE_T2_MONITORING: ${ENABLE_T2_MONITORING:-false}
+  ENABLE_T3_PARTNER_TENANTS: ${ENABLE_T3_PARTNER_TENANTS:-false}
+  SUPPORT_LEVEL: ${SUPPORT_LEVEL:-S0}
+  AI_GATEWAY_MODE: ${AI_GATEWAY_MODE:-cloud}
+  CLOUD_AI_BASE_URL: ${CLOUD_AI_BASE_URL:-}
+  CLOUD_AI_API_KEY: ${CLOUD_AI_API_KEY:-}
+  LOCAL_AI_BASE_URL: ${LOCAL_AI_BASE_URL:-}
+  AI_FALLBACK_TO_CLOUD: ${AI_FALLBACK_TO_CLOUD:-true}
+
+services:
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    restart: unless-stopped
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    networks:
+      - origin
+
+  api:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    restart: unless-stopped
+    environment: *origin-env
+    # Loopback-only publication: the Cloudflare Tunnel on the VM host is the sole entry
+    # point, the origin port is never reachable from the network.
+    ports:
+      - "127.0.0.1:8000:8000"
+    depends_on:
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=3)",
+        ]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    networks:
+      - origin
+
+  worker:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    restart: unless-stopped
+    command: ["arq", "app.worker.WorkerSettings"]
+    environment: *origin-env
+    depends_on:
+      redis:
+        condition: service_healthy
+    networks:
+      - origin
+
+networks:
+  origin:
+    driver: bridge
+
+volumes:
+  redis-data:

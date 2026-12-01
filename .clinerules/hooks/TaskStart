@@ -1,0 +1,36 @@
+#!/usr/bin/env python3
+import json
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).parent))
+from _guard_lib import cleanup_old_states, emit, save_state
+
+
+def main() -> None:
+    try:
+        data = json.load(sys.stdin)
+    except Exception:
+        emit()
+        return
+
+    cleanup_old_states()
+    task_id = data.get("taskId", "default")
+    save_state(task_id, {"search_count": 0, "test_count": 0, "file_edits": {}, "cmd_failures": {}})
+
+    roots = data.get("workspaceRoots", [])
+    hints = [
+        "[GUARD ACTIVE] Hard limits enforced by hooks: Max 2 SearXNG searches, Max 1 test run, 2-Strike failure stop, Zero-Trust secret block."
+    ]
+    if roots:
+        root = Path(roots[0])
+        if (root / "memory-bank" / "activeContext.md").exists():
+            hints.append("Read memory-bank/activeContext.md first instead of scanning directories.")
+        if (root / "repomix-output.xml").exists() or (root / "repomix-output.md").exists():
+            hints.append("Use existing repomix-output map before broad file searches.")
+
+    emit(cancel=False, context=" ".join(hints))
+
+
+if __name__ == "__main__":
+    main()
