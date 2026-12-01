@@ -56,6 +56,14 @@
       "type": "boolean",
       "description": "True when served from the 24h KV cache instead of a fresh job."
     },
+    "locale": {
+      "$ref": "#/$defs/locale",
+      "description": "Locale the rendered packet was produced in (default: ja)."
+    },
+    "rendered": {
+      "description": "Localized remediation packet; null until the worker or a ?locale= read renders it.",
+      "anyOf": [{ "$ref": "#/$defs/renderedReport" }, { "type": "null" }]
+    },
     "summary": { "$ref": "#/$defs/summary" },
     "checks": {
       "type": "array",
@@ -91,6 +99,11 @@
         "CAP_DOM_RDAP_EXPIRY_LOCK_FAIL",
         "CAP_MAIL_SPF_AND_DMARC_MISSING"
       ]
+    },
+    "locale": {
+      "type": "string",
+      "description": "Supported rendering locales of the trilingual rule dictionary.",
+      "enum": ["ja", "en", "zh-HK"]
     },
     "checkId": {
       "type": "string",
@@ -276,6 +289,116 @@
           }
         }
       ]
+    },
+    "renderedItem": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "One FAIL/WARN check joined with its localized rule-dictionary entry.",
+      "required": [
+        "check_id",
+        "rule_key",
+        "status",
+        "status_label",
+        "title",
+        "description",
+        "business_impact",
+        "impact_explanation",
+        "action_summary",
+        "subject_tag",
+        "technical_spec",
+        "verification_step",
+        "effort_minutes",
+        "assignee_role",
+        "role_label"
+      ],
+      "properties": {
+        "check_id": { "$ref": "#/$defs/checkId" },
+        "rule_key": {
+          "type": "string",
+          "pattern": "^(MAIL|WEB|DOM|CT)-[A-Z0-9_]+$"
+        },
+        "status": { "type": "string", "enum": ["FAIL", "WARN"] },
+        "status_label": { "type": "string", "maxLength": 120 },
+        "title": { "type": "string", "maxLength": 280 },
+        "description": { "type": "string", "maxLength": 280 },
+        "business_impact": { "type": "string", "enum": ["fail", "warn"] },
+        "impact_explanation": { "type": "string", "maxLength": 280 },
+        "action_summary": { "type": "string", "maxLength": 400 },
+        "subject_tag": { "type": "string", "maxLength": 120 },
+        "technical_spec": {
+          "type": ["string", "null"],
+          "maxLength": 4000,
+          "description": "Null at T0 (hidden), populated for T1-T3."
+        },
+        "verification_step": {
+          "type": ["string", "null"],
+          "maxLength": 600,
+          "description": "Null at T0 (hidden), populated for T1-T3."
+        },
+        "effort_minutes": { "type": "integer", "minimum": 1, "maximum": 480 },
+        "assignee_role": { "$ref": "#/$defs/assigneeRole" },
+        "role_label": { "type": "string", "maxLength": 120 }
+      }
+    },
+    "renderedEmail": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Vendor email addressed to one remediation owner.",
+      "required": [
+        "role",
+        "role_label",
+        "subject",
+        "body",
+        "item_count",
+        "total_effort_minutes"
+      ],
+      "properties": {
+        "role": { "$ref": "#/$defs/assigneeRole" },
+        "role_label": { "type": "string", "maxLength": 120 },
+        "subject": { "type": "string", "maxLength": 200 },
+        "body": { "type": "string", "maxLength": 20000 },
+        "item_count": { "type": "integer", "minimum": 1, "maximum": 20 },
+        "total_effort_minutes": { "type": "integer", "minimum": 0, "maximum": 9600 }
+      }
+    },
+    "renderedReport": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Deterministic localized remediation packet (no LLM, no timestamps).",
+      "required": [
+        "locale",
+        "tier",
+        "items",
+        "emails",
+        "total_effort_minutes",
+        "applied_caps",
+        "cap_explanations"
+      ],
+      "properties": {
+        "locale": { "$ref": "#/$defs/locale" },
+        "tier": { "type": "string", "enum": ["T0", "T1", "T2", "T3"] },
+        "items": {
+          "type": "array",
+          "maxItems": 20,
+          "items": { "$ref": "#/$defs/renderedItem" }
+        },
+        "emails": {
+          "type": "array",
+          "maxItems": 3,
+          "items": { "$ref": "#/$defs/renderedEmail" }
+        },
+        "total_effort_minutes": { "type": "integer", "minimum": 0, "maximum": 9600 },
+        "applied_caps": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/capId" }
+        },
+        "cap_explanations": {
+          "type": "array",
+          "maxItems": 3,
+          "items": { "type": "string", "maxLength": 280 }
+        }
+      }
     }
   }
 }

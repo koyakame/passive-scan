@@ -15,7 +15,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Any, Final, Mapping
 
-from app.schemas.scan import CheckResult, ScanResult
+from app.schemas.scan import CheckResult, Locale, ScanResult
 from app.scoring.engine import calculate_scan_summary, points_for
 from app.scoring.registry import CHECK_REGISTRY, SCHEMA_VERSION, Status
 
@@ -81,6 +81,7 @@ def build_mock_result(
     domain: str,
     tier: str = "T0",
     tenant_id: str = "default",
+    locale: Locale = "ja",
     cached: bool = False,
     scanned_at: str | None = None,
     statuses: Mapping[str, Status] | None = None,
@@ -93,6 +94,7 @@ def build_mock_result(
         domain=domain,
         tier=tier,  # type: ignore[arg-type]
         tenant_id=tenant_id,
+        locale=locale,
         scanned_at=scanned_at or utc_timestamp(),
         cached=cached,
         summary=calculate_scan_summary(checks),

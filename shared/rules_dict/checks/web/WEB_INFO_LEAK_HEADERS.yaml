@@ -1,0 +1,92 @@
+rule_id: WEB-INFO_LEAK_HEADERS
+check_id: WEB_INFO_LEAK_HEADERS
+version: 1.0.0
+title:
+  ja: "Server ヘッダーなどでソフトウェアのバージョン情報が公開されています"
+  en: "Response headers disclose software versions"
+  zh-HK: "回應標頭洩露軟件版本資訊"
+description:
+  ja: "Server、X-Powered-By、X-AspNet-Version などのヘッダーに製品名やバージョン番号が含まれていない状態が PASS です。公開されていると、既知の脆弱性を狙う自動スキャンの標的になりやすくなります。"
+  en: "PASS means headers such as Server, X-Powered-By and X-AspNet-Version carry no product or version number. Disclosure makes the site an easier target for automated scans that look for known vulnerabilities."
+  zh-HK: "Server、X-Powered-By、X-AspNet-Version 等標頭不含產品名稱或版本號方為 PASS；一旦公開，容易被針對已知漏洞的自動掃描選為目標。"
+business_impact: warn
+vendor_instruction:
+  ja:
+    subject_tag: "バージョン情報を含むレスポンスヘッダーの削除"
+    action_summary: "Server ヘッダーからバージョン番号を削除し、X-Powered-By や X-AspNet-Version などの製品情報ヘッダー自体を返さないようにしてください。あわせてエラーページにスタックトレースやフレームワーク名が出ていないことも確認します。情報を隠すだけでは脆弱性は減りませんが、無差別な自動探索の優先度を下げられます。"
+    technical_spec: |
+      # {{ domain }} の情報漏えいヘッダーを確認・削除する
+      # 1) 現状確認
+      curl -sSI https://{{ domain }}/ | grep -iE '^(server|x-powered-by|x-aspnet-version|x-generator)'
+
+      # 2) nginx の設定例
+      # server_tokens off;
+      # more_clear_headers Server;        # headers-more モジュール利用時
+      # more_clear_headers X-Powered-By;
+
+      # 3) Apache の設定例
+      # ServerTokens Prod
+      # ServerSignature Off
+      # Header always unset X-Powered-By
+
+      # 4) PHP の設定例
+      # expose_php = Off
+
+      # 5) アプリケーション側で詳細なエラー画面を無効化し、汎用エラーページにする
+      # 6) 診断時に観測した事実（修正前）:
+      #    {{ evidence | default('N/A') }}
+    verification_step: "curl -sSI の応答からバージョン番号や製品名が消えていることを確認し、無料の再診断で WEB_INFO_LEAK_HEADERS が PASS になることを確認してください。"
+  en:
+    subject_tag: "Remove version strings from response headers"
+    action_summary: "Strip the version number from the Server header and stop returning product headers such as X-Powered-By and X-AspNet-Version. Also confirm that error pages do not show stack traces or framework names. Hiding the information does not remove vulnerabilities, but it lowers the site's priority for indiscriminate automated probing."
+    technical_spec: |
+      # Inspect and remove information-leaking headers on {{ domain }}
+      # 1) Inspect the current state
+      curl -sSI https://{{ domain }}/ | grep -iE '^(server|x-powered-by|x-aspnet-version|x-generator)'
+
+      # 2) nginx example
+      # server_tokens off;
+      # more_clear_headers Server;        # with the headers-more module
+      # more_clear_headers X-Powered-By;
+
+      # 3) Apache example
+      # ServerTokens Prod
+      # ServerSignature Off
+      # Header always unset X-Powered-By
+
+      # 4) PHP example
+      # expose_php = Off
+
+      # 5) Disable detailed error pages in the application and return a generic page
+      # 6) Facts observed during the scan (before remediation):
+      #    {{ evidence | default('N/A') }}
+    verification_step: "Confirm that the curl -sSI response no longer exposes a version number or product name, then re-run the free scan and confirm WEB_INFO_LEAK_HEADERS is PASS."
+  zh-HK:
+    subject_tag: "移除回應標頭中的版本資訊"
+    action_summary: "請移除 Server 標頭中的版本號，並停止回傳 X-Powered-By、X-AspNet-Version 等產品資訊標頭。同時確認錯誤頁面未顯示堆疊追蹤或框架名稱。隱藏資訊不會消除漏洞，但可降低被無差別自動掃描優先鎖定的機會。"
+    technical_spec: |
+      # 檢查並移除 {{ domain }} 的資訊洩露標頭
+      # 1) 檢查現況
+      curl -sSI https://{{ domain }}/ | grep -iE '^(server|x-powered-by|x-aspnet-version|x-generator)'
+
+      # 2) nginx 設定範例
+      # server_tokens off;
+      # more_clear_headers Server;        # 使用 headers-more 模組時
+      # more_clear_headers X-Powered-By;
+
+      # 3) Apache 設定範例
+      # ServerTokens Prod
+      # ServerSignature Off
+      # Header always unset X-Powered-By
+
+      # 4) PHP 設定範例
+      # expose_php = Off
+
+      # 5) 於應用程式停用詳細錯誤畫面，改為通用錯誤頁面
+      # 6) 檢測時觀察到的實際情況（修正前）：
+      #    {{ evidence | default('N/A') }}
+    verification_step: "以 curl -sSI 確認回應不再出現版本號或產品名稱，並重新執行免費檢測，確認 WEB_INFO_LEAK_HEADERS 為 PASS。"
+effort_minutes: 30
+required_context_vars:
+  - domain
+  - evidence

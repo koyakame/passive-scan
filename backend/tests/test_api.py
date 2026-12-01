@@ -111,11 +111,31 @@ async def test_scan_round_trip_returns_a_complete_schema_valid_result(client, ha
     assert result["job_id"] == job_id
     assert result["tier"] == "T0"
     assert result["tenant_id"] == "default"
+    assert result["locale"] == "ja"
     assert len(result["checks"]) == 20
     assert len({check["id"] for check in result["checks"]}) == 20
     assert all(check["masked"] is False for check in result["checks"])
     assert result["summary"]["grade"] in set("ABCDF")
-    assert harness.scans == [(job_id, "example.com", "T0", "default")]
+
+    rendered = result["rendered"]
+    assert rendered["locale"] == "ja"
+    assert 0 < len(rendered["items"]) <= 20
+    # T0 is the free report: the technical spec and verification step stay hidden.
+    assert all(item["technical_spec"] is None for item in rendered["items"])
+    assert all(item["verification_step"] is None for item in rendered["items"])
+    assert {email["role"] for email in rendered["emails"]} == {
+        "dns_admin",
+        "web_vendor",
+        "internal_ops",
+    }
+    assert harness.scans == [(job_id, "example.com", "T0", "default", "ja")]
+
+    localized = await client.get(accepted["poll_url"], params={"locale": "en"}, headers=AUTH)
+    assert localized.status_code == 200
+    english = localized.json()["result"]
+    assert english["locale"] == "en"
+    assert english["rendered"]["locale"] == "en"
+    assert english["rendered"]["emails"][0]["subject"] != rendered["emails"][0]["subject"]
 
 
 async def test_unknown_job_returns_404(client):

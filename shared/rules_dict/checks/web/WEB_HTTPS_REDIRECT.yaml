@@ -1,0 +1,92 @@
+rule_id: WEB-HTTPS_REDIRECT
+check_id: WEB_HTTPS_REDIRECT
+version: 1.0.0
+title:
+  ja: "http:// から https:// へ恒久リダイレクトされていません"
+  en: "http:// is not permanently redirected to https://"
+  zh-HK: "http:// 未永久重新導向至 https://"
+description:
+  ja: "http:// への接続が 301 または 308 で同一ホストの https:// に転送されている状態が推奨です。302 や転送なしは平文のまま到達できるため WARN となります。"
+  en: "A request over http:// should answer 301 or 308 to the same host on https://. A 302 or no redirect leaves a plaintext copy reachable, so it is WARN."
+  zh-HK: "建議 http:// 請求以 301 或 308 重新導向至相同主機的 https://；302 或未導向會讓明文版本仍可到達，視為 WARN。"
+business_impact: warn
+vendor_instruction:
+  ja:
+    subject_tag: "http:// から https:// への 301/308 リダイレクト設定"
+    action_summary: "http:// で受けたアクセスを 301 または 308 で https:// へ転送してください。302（一時転送）は検索評価とブラウザの記憶が引き継がれないため、恒久リダイレクトに置き換えます。http:// の / だけではなく全パスを https:// の同じパスへ転送し、転送先がループしないことを確認してください。"
+    technical_spec: |
+      # {{ domain }} の http → https を 301/308 に統一する
+      # 1) 現状確認（ステータスコードと転送先）
+      curl -sS -o /dev/null -w '%{http_code} %{redirect_url}\n' http://{{ domain }}/
+
+      # 2) nginx の設定例（80 番ポートのサーバーブロック）
+      server {
+        listen 80;
+        server_name {{ domain }};
+        return 301 https://{{ domain }}$request_uri;
+      }
+
+      # 3) Apache の設定例（httpd.conf / バーチャルホスト）
+      # <VirtualHost *:80>
+      #   ServerName {{ domain }}
+      #   Redirect permanent / https://{{ domain }}/
+      # </VirtualHost>
+
+      # 4) CDN / ロードバランサー配下では、そこで 301 を返す設定に統一する
+      # 5) 診断時に観測した事実（修正前）:
+      #    {{ evidence | default('N/A') }}
+    verification_step: "ブラウザまたは curl で http:// の任意のパスへアクセスし、301/308 で https:// の同じパスへ遷移することを確認したうえで、無料の再診断で WEB_HTTPS_REDIRECT が PASS になることを確認してください。"
+  en:
+    subject_tag: "Configure a 301/308 redirect from http:// to https://"
+    action_summary: "Answer requests on http:// with 301 or 308 to https://. A 302 is temporary, so browsers and search engines do not carry the change over; replace it with a permanent redirect. Redirect every path to the same path on https:// and confirm the target does not loop back to http://."
+    technical_spec: |
+      # Normalise http -> https for {{ domain }} with 301/308
+      # 1) Inspect the current behaviour (status code and target)
+      curl -sS -o /dev/null -w '%{http_code} %{redirect_url}\n' http://{{ domain }}/
+
+      # 2) nginx example (the server block on port 80)
+      server {
+        listen 80;
+        server_name {{ domain }};
+        return 301 https://{{ domain }}$request_uri;
+      }
+
+      # 3) Apache example (httpd.conf / virtual host)
+      # <VirtualHost *:80>
+      #   ServerName {{ domain }}
+      #   Redirect permanent / https://{{ domain }}/
+      # </VirtualHost>
+
+      # 4) Behind a CDN or load balancer, apply the same 301 there instead
+      # 5) Facts observed during the scan (before remediation):
+      #    {{ evidence | default('N/A') }}
+    verification_step: "Request any path over http:// with a browser or curl and confirm it answers 301/308 to the same path on https://, then re-run the free scan and confirm WEB_HTTPS_REDIRECT is PASS."
+  zh-HK:
+    subject_tag: "設定 http:// 至 https:// 的 301/308 重新導向"
+    action_summary: "請讓 http:// 的請求以 301 或 308 導向 https://。302 屬臨時導向，瀏覽器與搜尋引擎不會沿用，應改為永久導向。所有路徑須導向 https:// 的相同路徑，並確認導向目標不會迴圈回到 http://。"
+    technical_spec: |
+      # 將 {{ domain }} 的 http → https 統一為 301/308
+      # 1) 檢查現況（狀態碼與導向目標）
+      curl -sS -o /dev/null -w '%{http_code} %{redirect_url}\n' http://{{ domain }}/
+
+      # 2) nginx 設定範例（80 埠的 server 區塊）
+      server {
+        listen 80;
+        server_name {{ domain }};
+        return 301 https://{{ domain }}$request_uri;
+      }
+
+      # 3) Apache 設定範例（httpd.conf / 虛擬主機）
+      # <VirtualHost *:80>
+      #   ServerName {{ domain }}
+      #   Redirect permanent / https://{{ domain }}/
+      # </VirtualHost>
+
+      # 4) 若於 CDN 或負載平衡器終結 TLS，請在該層統一回傳 301
+      # 5) 檢測時觀察到的實際情況（修正前）：
+      #    {{ evidence | default('N/A') }}
+    verification_step: "以瀏覽器或 curl 存取 http:// 的任意路徑，確認以 301/308 導向 https:// 的相同路徑，並重新執行免費檢測，確認 WEB_HTTPS_REDIRECT 為 PASS。"
+effort_minutes: 20
+required_context_vars:
+  - domain
+  - evidence

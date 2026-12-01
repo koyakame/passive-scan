@@ -1,0 +1,80 @@
+rule_id: DOM-CAA_RECORD
+check_id: DOM_CAA_RECORD
+version: 1.0.0
+title:
+  ja: "CAA レコードが未設定です"
+  en: "No CAA record is published"
+  zh-HK: "未設定 CAA 記錄"
+description:
+  ja: "CAA レコードで証明書を発行できる認証局を限定している状態が PASS です。未設定の場合は、任意の認証局がドメインの証明書を発行でき、誤発行や乗っ取りの検知が遅れます。"
+  en: "PASS requires a CAA record that restricts which certificate authorities may issue for the domain. Without it any CA can issue a certificate, delaying detection of mis-issuance or takeover."
+  zh-HK: "以 CAA 記錄限制可簽發憑證的機構方為 PASS；未設定時任何憑證機構皆可為該網域簽發，將延誤誤發或劫持的發現。"
+business_impact: warn
+vendor_instruction:
+  ja:
+    subject_tag: "CAA レコードで証明書発行元を限定する"
+    action_summary: "実際に証明書を発行している認証局だけを issue に列挙した CAA レコードを公開してください。現在の証明書の発行者（例: Let's Encrypt、DigiCert）を確認し、それ以外を排除します。認証局を変更する際は CAA の更新を忘れると更新に失敗するため、手順に含めてください。"
+    technical_spec: |
+      # {{ domain }} の CAA レコードを設定する
+      # 1) 現状確認（未設定なら出力なし）と証明書の発行者確認
+      dig +short CAA {{ domain }}
+      echo | openssl s_client -connect {{ domain }}:443 -servername {{ domain }} 2>/dev/null \
+        | openssl x509 -noout -issuer
+
+      # 2) 利用中の認証局のみを許可する（例: Let's Encrypt）
+      {{ domain }}. 3600 IN CAA 0 issue "letsencrypt.org"
+      {{ domain }}. 3600 IN CAA 0 iodef "mailto:security@{{ domain }}"
+
+      # 3) 他社 CA も併用する場合は issue を複数行で追加する
+      #    {{ domain }}. 3600 IN CAA 0 issue "digicert.com"
+
+      # 4) 認証局を変更するときは CAA 更新を先に実施（更新失敗を防ぐ）
+      # 5) 診断時に観測した事実（修正前）:
+      #    {{ evidence | default('N/A') }}
+    verification_step: "dig +short CAA で issue が返り、現在の証明書発行者がその中に含まれることを確認し、無料の再診断で DOM_CAA_RECORD が PASS になることを確認してください。"
+  en:
+    subject_tag: "Restrict certificate issuers with a CAA record"
+    action_summary: "Publish a CAA record that lists only the certificate authorities you actually use in issue. Check the issuer of the current certificate (e.g. Let's Encrypt, DigiCert) and exclude everything else. When changing CAs, update the CAA record first, otherwise renewal fails."
+    technical_spec: |
+      # Publish a CAA record for {{ domain }}
+      # 1) Inspect the current state (no output means unset) and the certificate issuer
+      dig +short CAA {{ domain }}
+      echo | openssl s_client -connect {{ domain }}:443 -servername {{ domain }} 2>/dev/null \
+        | openssl x509 -noout -issuer
+
+      # 2) Allow only the CA in use (example: Let's Encrypt)
+      {{ domain }}. 3600 IN CAA 0 issue "letsencrypt.org"
+      {{ domain }}. 3600 IN CAA 0 iodef "mailto:security@{{ domain }}"
+
+      # 3) Add one issue line per CA when more than one is used
+      #    {{ domain }}. 3600 IN CAA 0 issue "digicert.com"
+
+      # 4) Update the CAA record before switching CA (avoids renewal failures)
+      # 5) Facts observed during the scan (before remediation):
+      #    {{ evidence | default('N/A') }}
+    verification_step: "Confirm that dig +short CAA returns an issue entry containing the current certificate issuer, then re-run the free scan and confirm DOM_CAA_RECORD is PASS."
+  zh-HK:
+    subject_tag: "以 CAA 記錄限制憑證簽發機構"
+    action_summary: "請發佈 CAA 記錄，於 issue 僅列出實際使用的憑證機構。先確認現有憑證的簽發者（例如 Let's Encrypt、DigiCert），排除其他機構。更換憑證機構時務必先更新 CAA，否則續期會失敗。"
+    technical_spec: |
+      # 為 {{ domain }} 設定 CAA 記錄
+      # 1) 檢查現況（無輸出代表未設定）與憑證簽發者
+      dig +short CAA {{ domain }}
+      echo | openssl s_client -connect {{ domain }}:443 -servername {{ domain }} 2>/dev/null \
+        | openssl x509 -noout -issuer
+
+      # 2) 僅允許使用中的憑證機構（範例：Let's Encrypt）
+      {{ domain }}. 3600 IN CAA 0 issue "letsencrypt.org"
+      {{ domain }}. 3600 IN CAA 0 iodef "mailto:security@{{ domain }}"
+
+      # 3) 同時使用多家機構時，以多行 issue 逐一加入
+      #    {{ domain }}. 3600 IN CAA 0 issue "digicert.com"
+
+      # 4) 更換憑證機構前請先更新 CAA，避免續期失敗
+      # 5) 檢測時觀察到的實際情況（修正前）：
+      #    {{ evidence | default('N/A') }}
+    verification_step: "以 dig +short CAA 確認回傳 issue，且現有憑證簽發者在其中，並重新執行免費檢測，確認 DOM_CAA_RECORD 為 PASS。"
+effort_minutes: 30
+required_context_vars:
+  - domain
+  - evidence

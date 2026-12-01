@@ -1,0 +1,71 @@
+rule_id: MAIL-MX_HYGIENE
+check_id: MAIL_MX_HYGIENE
+version: 1.0.0
+title:
+  ja: "MX レコードの構成が冗長化されていません"
+  en: "MX records are not redundant or not resolvable"
+  zh-HK: "MX 記錄未具備冗餘或無法解析"
+description:
+  ja: "メール到達性のため、解決可能な MX ホストを 2 つ以上（CNAME 不可・IP 直書き不可）用意することが推奨です。Null MX（0 .）はメールを受信しない明示です。"
+  en: "Two or more resolvable MX hosts (no CNAME, no IP literal) are recommended for mail delivery; a Null MX (0 .) explicitly disables inbound mail."
+  zh-HK: "建議設置兩個以上可解析的 MX 主機（不可為 CNAME 或 IP 直寫）；Null MX（0 .）代表明確不接收郵件。"
+business_impact: fail
+vendor_instruction:
+  ja:
+    subject_tag: "MX レコードの冗長化と到達性確認"
+    action_summary: "解決可能なメールサーバーを指す MX レコードを 2 つ以上設定してください。MX の値に CNAME や IP アドレスを直接指定するとメール到達性が損なわれます。メールを受信しない場合は Null MX（0 .）を明示します。"
+    technical_spec: |
+      # {{ domain }} の MX 構成を確認・修正する
+      # 1) 現状確認
+      dig +short MX {{ domain }}
+      # 2) 各 MX ホストが A/AAAA で解決できるか（CNAME は不可）
+      for mx in $(dig +short MX {{ domain }} | awk '{print $2}'); do
+        echo "== $mx"; dig +short A ${mx%.} ; dig +short CNAME ${mx%.}
+      done
+      # 3) 推奨（優先度の異なる 2 ホスト）
+      {{ domain }}. 3600 IN MX 10 mx1.example-mail.jp.
+      {{ domain }}. 3600 IN MX 20 mx2.example-mail.jp.
+      # 4) 受信しない場合は Null MX を明示: {{ domain }}. 3600 IN MX 0 .
+      # 5) 診断時に観測した事実:
+      #    {{ evidence | default('N/A') }}
+    verification_step: "再診断で MAIL_MX_HYGIENE が PASS になることを確認し、外部のメールアドレスからテストメールを送って到達と冗長構成を確認してください。"
+  en:
+    subject_tag: "Make MX records redundant and resolvable"
+    action_summary: "Publish at least two MX records pointing at resolvable mail servers. Pointing an MX at a CNAME or an IP literal breaks delivery; if the domain must not receive mail, publish a Null MX (0 .)."
+    technical_spec: |
+      # Review and fix MX for {{ domain }}
+      # 1) Inspect the current state
+      dig +short MX {{ domain }}
+      # 2) Verify each MX host resolves via A/AAAA (CNAME is not allowed)
+      for mx in $(dig +short MX {{ domain }} | awk '{print $2}'); do
+        echo "== $mx"; dig +short A ${mx%.} ; dig +short CNAME ${mx%.}
+      done
+      # 3) Recommended (two hosts with different priorities)
+      {{ domain }}. 3600 IN MX 10 mx1.example-mail.jp.
+      {{ domain }}. 3600 IN MX 20 mx2.example-mail.jp.
+      # 4) To refuse mail explicitly: {{ domain }}. 3600 IN MX 0 .
+      # 5) Facts observed during the scan:
+      #    {{ evidence | default('N/A') }}
+    verification_step: "Re-run the scan and confirm MAIL_MX_HYGIENE is PASS, then send a test message from an external mailbox to verify delivery and redundancy."
+  zh-HK:
+    subject_tag: "建立具備冗餘與可解析的 MX 記錄"
+    action_summary: "請設置至少兩筆指向可解析郵件伺服器的 MX 記錄。若 MX 指向 CNAME 或 IP 位址，將影響郵件送達；若明確不接收郵件，請設置 Null MX（0 .）。"
+    technical_spec: |
+      # 檢查並修正 {{ domain }} 的 MX 設定
+      # 1) 檢查現況
+      dig +short MX {{ domain }}
+      # 2) 確認每筆 MX 主機可透過 A/AAAA 解析（不可為 CNAME）
+      for mx in $(dig +short MX {{ domain }} | awk '{print $2}'); do
+        echo "== $mx"; dig +short A ${mx%.} ; dig +short CNAME ${mx%.}
+      done
+      # 3) 建議設定（優先序不同的兩台主機）
+      {{ domain }}. 3600 IN MX 10 mx1.example-mail.jp.
+      {{ domain }}. 3600 IN MX 20 mx2.example-mail.jp.
+      # 4) 若不接收郵件，請設置 Null MX：{{ domain }}. 3600 IN MX 0 .
+      # 5) 檢測時觀察到的實際情況：
+      #    {{ evidence | default('N/A') }}
+    verification_step: "重新檢測並確認 MAIL_MX_HYGIENE 為 PASS，再由外部信箱寄送測試郵件，確認送達與冗餘運作正常。"
+effort_minutes: 60
+required_context_vars:
+  - domain
+  - evidence

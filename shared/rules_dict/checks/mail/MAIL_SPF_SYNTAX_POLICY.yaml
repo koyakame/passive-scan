@@ -1,0 +1,57 @@
+rule_id: MAIL-SPF_SYNTAX_POLICY
+check_id: MAIL_SPF_SYNTAX_POLICY
+version: 1.0.0
+title:
+  ja: "SPF の構文・ポリシーが弱い設定です"
+  en: "SPF syntax or policy is too permissive"
+  zh-HK: "SPF 語法或政策過於寬鬆"
+description:
+  ja: "DNS ルックアップ回数が 10 回以下で、末尾が -all または ~all であることが推奨です。?all・+all・ptr の使用はなりすましを許します。"
+  en: "SPF should stay within 10 DNS lookups and end with -all or ~all; ?all, +all and ptr allow spoofing."
+  zh-HK: "SPF 應維持在 10 次 DNS 查詢以內，並以 -all 或 ~all 結尾；使用 ?all、+all 或 ptr 將允許偽冒。"
+business_impact: fail
+vendor_instruction:
+  ja:
+    subject_tag: "SPF ポリシー強化（-all 化・ルックアップ削減）"
+    action_summary: "SPF の末尾を ~all（まずは緩やか）または -all（厳格）に変更し、include・a・mx・ptr・exists・redirect の合計が 10 回以下になるように整理してください。ptr は廃止し、+all は必ず削除します。"
+    technical_spec: |
+      # {{ domain }} の SPF を 10 ルックアップ以内・-all で締める
+      # 1) ルックアップ回数を確認（include/a/mx/ptr/exists/redirect を数える）
+      #    10 を超えると PermError となり SPF は無効になります
+      # 2) 推奨レコード（例）
+      {{ domain }}. 3600 IN TXT "v=spf1 include:_spf.example-mail.jp ~all"
+      # 3) 禁止事項
+      #    -all ではなく ?all / +all を使わない / ptr 機構を使わない
+      # 4) 診断時に観測した事実:
+      #    {{ evidence | default('N/A') }}
+    verification_step: "再診断で MAIL_SPF_SYNTAX_POLICY が PASS（10 ルックアップ以下かつ -all/~all）になることを確認し、主要な送信経路からテストメールを送って到達を確認してください。"
+  en:
+    subject_tag: "Harden SPF policy (-all and lookup budget)"
+    action_summary: "Finish the SPF record with ~all (soft) or -all (strict), and keep the total of include, a, mx, ptr, exists and redirect mechanisms at 10 or fewer. Remove ptr entirely and never publish +all."
+    technical_spec: |
+      # Keep {{ domain }} within 10 DNS lookups and close with -all
+      # 1) Count the lookup mechanisms (include / a / mx / ptr / exists / redirect)
+      #    More than 10 causes a PermError, which makes SPF ineffective
+      # 2) Recommended record (example)
+      {{ domain }}. 3600 IN TXT "v=spf1 include:_spf.example-mail.jp ~all"
+      # 3) Do not use ?all or +all, and do not use the ptr mechanism
+      # 4) Facts observed during the scan:
+      #    {{ evidence | default('N/A') }}
+    verification_step: "Re-run the scan and confirm MAIL_SPF_SYNTAX_POLICY is PASS (<=10 lookups and -all/~all); then send a test message from each main sending path."
+  zh-HK:
+    subject_tag: "強化 SPF 政策（-all 與查詢次數）"
+    action_summary: "請將 SPF 結尾改為 ~all（先採寬鬆）或 -all（嚴格），並使 include、a、mx、ptr、exists、redirect 合計不超過 10 次。請移除 ptr 機制，且絕不可使用 +all。"
+    technical_spec: |
+      # 讓 {{ domain }} 維持在 10 次 DNS 查詢以內並以 -all 結尾
+      # 1) 計算查詢機制數量（include / a / mx / ptr / exists / redirect）
+      #    超過 10 次會產生 PermError，SPF 將失效
+      # 2) 建議記錄（範例）
+      {{ domain }}. 3600 IN TXT "v=spf1 include:_spf.example-mail.jp ~all"
+      # 3) 禁止使用 ?all、+all 與 ptr 機制
+      # 4) 檢測時觀察到的實際情況：
+      #    {{ evidence | default('N/A') }}
+    verification_step: "重新檢測並確認 MAIL_SPF_SYNTAX_POLICY 為 PASS（查詢 ≤10 次且為 -all/~all），再從主要寄送來源發送測試郵件確認送達。"
+effort_minutes: 60
+required_context_vars:
+  - domain
+  - evidence

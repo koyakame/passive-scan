@@ -1,0 +1,92 @@
+rule_id: DOM-PUBLIC_TRUST_FILES
+check_id: DOM_PUBLIC_TRUST_FILES
+version: 1.0.0
+title:
+  ja: "旧ベンダーの所有権確認ファイルなど、不要な公開ファイルが残っています"
+  en: "Stale public trust files, such as former vendors' ownership verifications, remain published"
+  zh-HK: "殘留舊供應商的擁有權驗證檔案等非必要的公開檔案"
+description:
+  ja: "サイト直下や /.well-known/ に公開されている所有権確認ファイル・検証トークン・旧サービスの設定ファイルが、現在も有効なものだけである状態が PASS です。前任ベンダーの検証ファイルが残っていると、サイトの支配権を第三者が主張できる余地が生まれます。"
+  en: "PASS means the ownership-verification files, verification tokens and legacy service files under the site root and /.well-known/ are all still valid. Leftover verification files from a previous vendor can let a third party assert control over the site."
+  zh-HK: "網站根目錄與 /.well-known/ 下的擁有權驗證檔案、驗證權杖及舊服務設定檔，僅限目前仍有效者方為 PASS；若殘留前供應商的驗證檔案，將使第三方有機會主張對網站的控制權。"
+business_impact: fail
+vendor_instruction:
+  ja:
+    subject_tag: "旧所有権確認ファイル・検証トークンの削除"
+    action_summary: "Google Search Console、Bing、制作者検証、旧決済サービスの検証ファイルなど、現在の運用に不要なものを削除してください。委託先を変更した場合は、旧ベンダーが保持する DNS の TXT 検証レコードとサイト直下の検証ファイルの両方を失効させます。再診断が PASS になるまでに、削除した URL が 404 を返すことを確認してください。"
+    technical_spec: |
+      # {{ domain }} に公開されている検証ファイルを棚卸しする
+      # 1) 代表的な検証ファイルの存在確認（404 以外は要確認）
+      for p in \
+        /google1a2b3c4d5e6f7890.html \
+        /BingSiteAuth.xml \
+        /yandex_1234567890.html \
+        /.well-known/acme-challenge/ \
+        /.well-known/security.txt \
+        /robots.txt ; do
+        code=$(curl -sS -o /dev/null -w '%{http_code}' "https://{{ domain }}${p}")
+        printf '%s %s\n' "$code" "$p"
+      done
+
+      # 2) 不要な検証ファイルと旧サービス用ディレクトリを削除する
+      # 3) 旧ベンダーが保持する DNS TXT 検証レコードも削除する
+      dig +short TXT {{ domain }} | grep -iE 'google-site-verification|msvalidate|yandex'
+
+      # 4) 削除後は 404（または 410）を返すことを確認する
+      # 5) 診断時に観測した事実（修正前）:
+      #    {{ evidence | default('N/A') }}
+    verification_step: "削除した検証ファイルが 404 を返し、不要な TXT 検証レコードが解決しなくなったことを確認したうえで、無料の再診断で DOM_PUBLIC_TRUST_FILES が PASS になることを確認してください。"
+  en:
+    subject_tag: "Delete stale ownership-verification files and tokens"
+    action_summary: "Remove files that current operations no longer need, such as Google Search Console, Bing, author-verification and former payment-provider tokens. When you change vendors, revoke both the DNS TXT verification records the old vendor still holds and the verification files at the site root. Confirm that the removed URLs return 404 before re-running the scan."
+    technical_spec: |
+      # Inventory the verification files published on {{ domain }}
+      # 1) Probe typical verification paths (anything but 404 needs review)
+      for p in \
+        /google1a2b3c4d5e6f7890.html \
+        /BingSiteAuth.xml \
+        /yandex_1234567890.html \
+        /.well-known/acme-challenge/ \
+        /.well-known/security.txt \
+        /robots.txt ; do
+        code=$(curl -sS -o /dev/null -w '%{http_code}' "https://{{ domain }}${p}")
+        printf '%s %s\n' "$code" "$p"
+      done
+
+      # 2) Delete the unneeded verification files and legacy service directories
+      # 3) Remove the DNS TXT verification records the old vendor still holds
+      dig +short TXT {{ domain }} | grep -iE 'google-site-verification|msvalidate|yandex'
+
+      # 4) Confirm the removed paths answer 404 (or 410)
+      # 5) Facts observed during the scan (before remediation):
+      #    {{ evidence | default('N/A') }}
+    verification_step: "Confirm that the deleted verification files return 404 and that the unneeded TXT verification records no longer resolve, then re-run the free scan and confirm DOM_PUBLIC_TRUST_FILES is PASS."
+  zh-HK:
+    subject_tag: "刪除舊擁有權驗證檔案與驗證權杖"
+    action_summary: "請刪除目前營運已不需要的檔案，例如 Google Search Console、Bing、作者驗證及舊支付服務的驗證檔。更換供應商時，須同時撤銷舊供應商持有的 DNS TXT 驗證記錄與網站根目錄的驗證檔案。重新檢測前請確認已刪除的網址回傳 404。"
+    technical_spec: |
+      # 盤點 {{ domain }} 上公開的驗證檔案
+      # 1) 檢查常見驗證路徑（非 404 者需確認）
+      for p in \
+        /google1a2b3c4d5e6f7890.html \
+        /BingSiteAuth.xml \
+        /yandex_1234567890.html \
+        /.well-known/acme-challenge/ \
+        /.well-known/security.txt \
+        /robots.txt ; do
+        code=$(curl -sS -o /dev/null -w '%{http_code}' "https://{{ domain }}${p}")
+        printf '%s %s\n' "$code" "$p"
+      done
+
+      # 2) 刪除不再需要的驗證檔與舊服務目錄
+      # 3) 一併刪除舊供應商仍持有的 DNS TXT 驗證記錄
+      dig +short TXT {{ domain }} | grep -iE 'google-site-verification|msvalidate|yandex'
+
+      # 4) 刪除後確認回傳 404（或 410）
+      # 5) 檢測時觀察到的實際情況（修正前）：
+      #    {{ evidence | default('N/A') }}
+    verification_step: "確認已刪除的驗證檔回傳 404，且非必要的 TXT 驗證記錄已不再解析，並重新執行免費檢測，確認 DOM_PUBLIC_TRUST_FILES 為 PASS。"
+effort_minutes: 60
+required_context_vars:
+  - domain
+  - evidence

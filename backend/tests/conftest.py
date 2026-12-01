@@ -46,7 +46,7 @@ class Harness:
     app: Any
     store: InMemoryJobStore
     resolver: FakeResolver
-    scans: list[tuple[str, str, str, str]] = field(default_factory=list)
+    scans: list[tuple[str, str, str, str, str]] = field(default_factory=list)
 
 
 @pytest.fixture
@@ -65,10 +65,14 @@ def build_harness(settings: Settings, *, inline: bool) -> Harness:
     resolver = FakeResolver()
     harness = Harness(app=None, store=store, resolver=resolver)
 
-    async def enqueue(job_id: str, domain: str, tier: str, tenant_id: str) -> None:
-        harness.scans.append((job_id, domain, tier, tenant_id))
+    async def enqueue(
+        job_id: str, domain: str, tier: str, tenant_id: str, locale: str = "ja"
+    ) -> None:
+        harness.scans.append((job_id, domain, tier, tenant_id, locale))
         if inline:
-            await worker.scan_job({"job_store": store}, job_id, domain, tier, tenant_id)
+            await worker.scan_job(
+                {"job_store": store}, job_id, domain, tier, tenant_id, locale
+            )
 
     harness.app = create_app(settings, job_store=store, enqueue_scan=enqueue, resolve=resolver)
     return harness

@@ -1,0 +1,83 @@
+rule_id: WEB-COOKIE_FLAGS
+check_id: WEB_COOKIE_FLAGS
+version: 1.0.0
+title:
+  ja: "Cookie に Secure / HttpOnly / SameSite が付与されていません"
+  en: "Cookies are missing the Secure / HttpOnly / SameSite attributes"
+  zh-HK: "Cookie 未設定 Secure / HttpOnly / SameSite"
+description:
+  ja: "Set-Cookie のすべてに Secure と HttpOnly、および SameSite=Lax または Strict が付与されている状態が PASS です。セッション Cookie に限定して評価し、属性が欠けるほど WARN の度合いが上がります。"
+  en: "PASS requires every Set-Cookie to carry Secure and HttpOnly plus SameSite=Lax or Strict. The check focuses on session cookies; the more attributes are missing, the stronger the WARN."
+  zh-HK: "所有 Set-Cookie 須具備 Secure、HttpOnly，以及 SameSite=Lax 或 Strict 方為 PASS。此檢查以工作階段 Cookie 為主，缺少越多屬性代表 WARN 程度越高。"
+business_impact: warn
+vendor_instruction:
+  ja:
+    subject_tag: "Cookie への Secure / HttpOnly / SameSite 付与"
+    action_summary: "ログインセッションや認証トークンを持つ Cookie に Secure、HttpOnly、SameSite=Lax（外部サイトからの遷移が必要な場合は None + Secure）を付与してください。JavaScript から参照する必要のない Cookie は必ず HttpOnly にし、フレームワークの設定ファイル側で一括指定すると漏れが防げます。"
+    technical_spec: |
+      # {{ domain }} が発行する Cookie の属性を確認・修正する
+      # 1) 現状確認
+      curl -sSI https://{{ domain }}/ | grep -i '^set-cookie'
+
+      # 2) アプリケーション側の設定例（一般的な属性指定）
+      # Set-Cookie: session=<value>; Path=/; Secure; HttpOnly; SameSite=Lax
+
+      # 3) フレームワーク設定の例
+      # Django   : SESSION_COOKIE_SECURE = True / SESSION_COOKIE_HTTPONLY = True
+      #            SESSION_COOKIE_SAMESITE = 'Lax'
+      # PHP      : session.cookie_secure=1 / session.cookie_httponly=1
+      #            session.cookie_samesite=Lax
+      # Express  : cookie: { secure: true, httpOnly: true, sameSite: 'lax' }
+
+      # 4) Secure を付けると http:// では送信されなくなる（HTTPS 前提を確認）
+      # 5) 診断時に観測した事実（修正前）:
+      #    {{ evidence | default('N/A') }}
+    verification_step: "ログイン後の Set-Cookie に Secure / HttpOnly / SameSite が付くことを curl -sSI または開発者ツールで確認し、無料の再診断で WEB_COOKIE_FLAGS が PASS になることを確認してください。"
+  en:
+    subject_tag: "Set Secure / HttpOnly / SameSite on cookies"
+    action_summary: "Add Secure, HttpOnly and SameSite=Lax to cookies that carry a login session or an authentication token (use None + Secure only when cross-site navigation is required). Any cookie JavaScript does not need to read must be HttpOnly; setting this once in the framework configuration prevents omissions."
+    technical_spec: |
+      # Inspect and fix the cookies issued by {{ domain }}
+      # 1) Inspect the current state
+      curl -sSI https://{{ domain }}/ | grep -i '^set-cookie'
+
+      # 2) Application-level example (explicit attributes)
+      # Set-Cookie: session=<value>; Path=/; Secure; HttpOnly; SameSite=Lax
+
+      # 3) Framework configuration examples
+      # Django   : SESSION_COOKIE_SECURE = True / SESSION_COOKIE_HTTPONLY = True
+      #            SESSION_COOKIE_SAMESITE = 'Lax'
+      # PHP      : session.cookie_secure=1 / session.cookie_httponly=1
+      #            session.cookie_samesite=Lax
+      # Express  : cookie: { secure: true, httpOnly: true, sameSite: 'lax' }
+
+      # 4) Secure means the cookie is never sent over http:// (confirm HTTPS first)
+      # 5) Facts observed during the scan (before remediation):
+      #    {{ evidence | default('N/A') }}
+    verification_step: "Confirm with curl -sSI or the developer tools that the Set-Cookie after login carries Secure / HttpOnly / SameSite, then re-run the free scan and confirm WEB_COOKIE_FLAGS is PASS."
+  zh-HK:
+    subject_tag: "為 Cookie 加上 Secure / HttpOnly / SameSite"
+    action_summary: "請為帶有登入工作階段或驗證權杖的 Cookie 加上 Secure、HttpOnly 與 SameSite=Lax（若需跨站跳轉則使用 None + Secure）。JavaScript 不需讀取的 Cookie 必須設為 HttpOnly；於框架設定檔統一指定可避免遺漏。"
+    technical_spec: |
+      # 檢查並修正 {{ domain }} 發出的 Cookie 屬性
+      # 1) 檢查現況
+      curl -sSI https://{{ domain }}/ | grep -i '^set-cookie'
+
+      # 2) 應用程式設定範例（明確指定屬性）
+      # Set-Cookie: session=<value>; Path=/; Secure; HttpOnly; SameSite=Lax
+
+      # 3) 框架設定範例
+      # Django   : SESSION_COOKIE_SECURE = True / SESSION_COOKIE_HTTPONLY = True
+      #            SESSION_COOKIE_SAMESITE = 'Lax'
+      # PHP      : session.cookie_secure=1 / session.cookie_httponly=1
+      #            session.cookie_samesite=Lax
+      # Express  : cookie: { secure: true, httpOnly: true, sameSite: 'lax' }
+
+      # 4) 加上 Secure 後 http:// 將不再送出 Cookie（請先確認已全面 HTTPS）
+      # 5) 檢測時觀察到的實際情況（修正前）：
+      #    {{ evidence | default('N/A') }}
+    verification_step: "以 curl -sSI 或開發者工具確認登入後的 Set-Cookie 具備 Secure / HttpOnly / SameSite，並重新執行免費檢測，確認 WEB_COOKIE_FLAGS 為 PASS。"
+effort_minutes: 40
+required_context_vars:
+  - domain
+  - evidence

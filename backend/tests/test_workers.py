@@ -104,7 +104,11 @@ async def test_arq_queue_enqueues_the_scan_job(settings):
     queue = worker.ArqJobQueue(pool=pool, settings=settings)
     await queue(JOB_ID, "example.com", "T0", "default")
     assert pool.calls == [
-        (worker.SCAN_JOB_NAME, (JOB_ID, "example.com", "T0", "default"), {"_job_id": JOB_ID})
+        (
+            worker.SCAN_JOB_NAME,
+            (JOB_ID, "example.com", "T0", "default", "ja"),
+            {"_job_id": JOB_ID},
+        )
     ]
     await queue.aclose()
     assert pool.closed is True

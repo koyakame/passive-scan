@@ -1,0 +1,83 @@
+rule_id: WEB-HEADER_CLICKJACK_MIME
+check_id: WEB_HEADER_CLICKJACK_MIME
+version: 1.0.0
+title:
+  ja: "クリックジャッキング対策と MIME スニッフィング対策のヘッダーが不足しています"
+  en: "Clickjacking and MIME-sniffing protection headers are incomplete"
+  zh-HK: "缺少點擊劫持與 MIME 嗅探防護標頭"
+description:
+  ja: "X-Frame-Options（DENY または SAMEORIGIN）または CSP の frame-ancestors に加え、X-Content-Type-Options: nosniff が付与されている状態が PASS です。どちらかが欠けると iframe 埋め込みや MIME 誤解釈の余地が残ります。"
+  en: "PASS requires X-Frame-Options (DENY or SAMEORIGIN) or CSP frame-ancestors, together with X-Content-Type-Options: nosniff. Missing either leaves room for iframe embedding or MIME confusion."
+  zh-HK: "須同時具備 X-Frame-Options（DENY 或 SAMEORIGIN）或 CSP frame-ancestors，以及 X-Content-Type-Options: nosniff 方為 PASS；缺少其一將留下 iframe 嵌入或 MIME 誤判風險。"
+business_impact: fail
+vendor_instruction:
+  ja:
+    subject_tag: "X-Frame-Options / frame-ancestors と nosniff の追加"
+    action_summary: "すべての HTML 応答に X-Frame-Options: SAMEORIGIN（または CSP の frame-ancestors 'self'）を、すべての応答に X-Content-Type-Options: nosniff を追加してください。埋め込みを許可する画面がある場合は、全体を一律 DENY にせず、該当パスだけ frame-ancestors で許可元を限定します。"
+    technical_spec: |
+      # {{ domain }} のクリックジャッキング / MIME スニッフィング対策
+      # 1) 現状確認
+      curl -sSI https://{{ domain }}/ | grep -iE '^(x-frame-options|x-content-type-options|content-security-policy)'
+
+      # 2) nginx の設定例
+      # add_header X-Frame-Options "SAMEORIGIN" always;
+      # add_header X-Content-Type-Options "nosniff" always;
+
+      # 3) Apache の設定例
+      # Header always set X-Frame-Options "SAMEORIGIN"
+      # Header always set X-Content-Type-Options "nosniff"
+
+      # 4) 埋め込み許可が必要な画面のみ CSP で限定する（例）
+      # Content-Security-Policy: frame-ancestors 'self' https://partner.example.jp;
+
+      # 5) 診断時に観測した事実（修正前）:
+      #    {{ evidence | default('N/A') }}
+    verification_step: "curl -sSI で X-Frame-Options と X-Content-Type-Options が返ることを確認し、無料の再診断で WEB_HEADER_CLICKJACK_MIME が PASS になることを確認してください。"
+  en:
+    subject_tag: "Add X-Frame-Options / frame-ancestors and nosniff"
+    action_summary: "Send X-Frame-Options: SAMEORIGIN (or CSP frame-ancestors 'self') on every HTML response, and X-Content-Type-Options: nosniff on every response. If some pages must be embeddable, do not apply DENY globally; restrict those paths with frame-ancestors instead."
+    technical_spec: |
+      # Clickjacking and MIME-sniffing protection for {{ domain }}
+      # 1) Inspect the current state
+      curl -sSI https://{{ domain }}/ | grep -iE '^(x-frame-options|x-content-type-options|content-security-policy)'
+
+      # 2) nginx example
+      # add_header X-Frame-Options "SAMEORIGIN" always;
+      # add_header X-Content-Type-Options "nosniff" always;
+
+      # 3) Apache example
+      # Header always set X-Frame-Options "SAMEORIGIN"
+      # Header always set X-Content-Type-Options "nosniff"
+
+      # 4) Limit embedding only where it is required (example)
+      # Content-Security-Policy: frame-ancestors 'self' https://partner.example.jp;
+
+      # 5) Facts observed during the scan (before remediation):
+      #    {{ evidence | default('N/A') }}
+    verification_step: "Confirm with curl -sSI that X-Frame-Options and X-Content-Type-Options are returned, then re-run the free scan and confirm WEB_HEADER_CLICKJACK_MIME is PASS."
+  zh-HK:
+    subject_tag: "加入 X-Frame-Options / frame-ancestors 與 nosniff"
+    action_summary: "請在所有 HTML 回應加入 X-Frame-Options: SAMEORIGIN（或 CSP 的 frame-ancestors 'self'），並在所有回應加入 X-Content-Type-Options: nosniff。若有頁面需允許嵌入，請勿全域設為 DENY，而是以 frame-ancestors 僅對該路徑開放指定來源。"
+    technical_spec: |
+      # {{ domain }} 的點擊劫持與 MIME 嗅探防護
+      # 1) 檢查現況
+      curl -sSI https://{{ domain }}/ | grep -iE '^(x-frame-options|x-content-type-options|content-security-policy)'
+
+      # 2) nginx 設定範例
+      # add_header X-Frame-Options "SAMEORIGIN" always;
+      # add_header X-Content-Type-Options "nosniff" always;
+
+      # 3) Apache 設定範例
+      # Header always set X-Frame-Options "SAMEORIGIN"
+      # Header always set X-Content-Type-Options "nosniff"
+
+      # 4) 僅對需要嵌入的頁面以 CSP 限制來源（範例）
+      # Content-Security-Policy: frame-ancestors 'self' https://partner.example.jp;
+
+      # 5) 檢測時觀察到的實際情況（修正前）：
+      #    {{ evidence | default('N/A') }}
+    verification_step: "以 curl -sSI 確認回應包含 X-Frame-Options 與 X-Content-Type-Options，並重新執行免費檢測，確認 WEB_HEADER_CLICKJACK_MIME 為 PASS。"
+effort_minutes: 25
+required_context_vars:
+  - domain
+  - evidence

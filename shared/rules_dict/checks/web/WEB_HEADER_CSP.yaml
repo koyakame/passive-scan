@@ -1,0 +1,80 @@
+rule_id: WEB-HEADER_CSP
+check_id: WEB_HEADER_CSP
+version: 1.0.0
+title:
+  ja: "Content-Security-Policy が未設定、または実質的な制限になっていません"
+  en: "Content-Security-Policy is missing or does not actually restrict anything"
+  zh-HK: "Content-Security-Policy 未設定，或實際上未形成限制"
+description:
+  ja: "CSP が存在し、default-src または script-src で取得元が限定されている状態が PASS です。未設定、または unsafe-inline / unsafe-eval / ワイルドカードのみの場合は WARN です（XSS 抑止の最終防衛線が失われます）。"
+  en: "PASS requires a CSP that restricts sources through default-src or script-src. Missing, or allowing only unsafe-inline / unsafe-eval / wildcards, is WARN — the last line of defence against XSS is lost."
+  zh-HK: "須有 CSP 並以 default-src 或 script-src 限縮來源方為 PASS；未設定或僅允許 unsafe-inline / unsafe-eval / 萬用字元則為 WARN（失去對抗 XSS 的最後防線）。"
+business_impact: warn
+vendor_instruction:
+  ja:
+    subject_tag: "Content-Security-Policy の導入（まず Report-Only で観測）"
+    action_summary: "まず Content-Security-Policy-Report-Only で違反を収集し、既存ページが壊れないことを確認してから強制モードへ切り替えてください。初期値は default-src 'self' とし、外部 CDN・解析タグ・フォーム送信先だけを個別に許可します。unsafe-inline は nonce か hash に置き換えてください。"
+    technical_spec: |
+      # {{ domain }} の CSP を段階的に導入する
+      # 1) 現状確認
+      curl -sSI https://{{ domain }}/ | grep -i '^content-security-policy' || echo 'CSP: not set'
+
+      # 2) 第 1 段階: 違反を観測するだけ（ページは壊れない）
+      # add_header Content-Security-Policy-Report-Only \
+      #   "default-src 'self'; report-uri /csp-report" always;
+
+      # 3) 第 2 段階: 実運用に合わせて許可元を確定し、強制モードへ
+      # add_header Content-Security-Policy \
+      #   "default-src 'self'; script-src 'self' 'nonce-<random>'; img-src 'self' data:; \
+      #    frame-ancestors 'self'; base-uri 'self'; form-action 'self'" always;
+
+      # 4) 収集した違反レポートで許可元を最小化する（unsafe-inline は使わない）
+      # 5) 診断時に観測した事実（修正前）:
+      #    {{ evidence | default('N/A') }}
+    verification_step: "ブラウザの開発者ツールで CSP 違反が解消されていることを確認し、無料の再診断で WEB_HEADER_CSP が PASS になることを確認してください。"
+  en:
+    subject_tag: "Introduce Content-Security-Policy (start in Report-Only mode)"
+    action_summary: "Collect violations with Content-Security-Policy-Report-Only first, verify that no page breaks, then switch to enforcing mode. Start from default-src 'self' and allow only the external CDNs, analytics tags and form targets that are actually used. Replace unsafe-inline with a nonce or hash."
+    technical_spec: |
+      # Roll out CSP for {{ domain }} in stages
+      # 1) Inspect the current state
+      curl -sSI https://{{ domain }}/ | grep -i '^content-security-policy' || echo 'CSP: not set'
+
+      # 2) Stage 1: observe violations only (nothing breaks)
+      # add_header Content-Security-Policy-Report-Only \
+      #   "default-src 'self'; report-uri /csp-report" always;
+
+      # 3) Stage 2: fix the allow-list from the reports, then enforce
+      # add_header Content-Security-Policy \
+      #   "default-src 'self'; script-src 'self' 'nonce-<random>'; img-src 'self' data:; \
+      #    frame-ancestors 'self'; base-uri 'self'; form-action 'self'" always;
+
+      # 4) Minimise the allow-list using the collected reports (never unsafe-inline)
+      # 5) Facts observed during the scan (before remediation):
+      #    {{ evidence | default('N/A') }}
+    verification_step: "Confirm in the browser developer tools that CSP violations are gone, then re-run the free scan and confirm WEB_HEADER_CSP is PASS."
+  zh-HK:
+    subject_tag: "導入 Content-Security-Policy（先以 Report-Only 觀察）"
+    action_summary: "請先以 Content-Security-Policy-Report-Only 收集違規，確認現有頁面不會壞掉後再切換為強制模式。初始值建議 default-src 'self'，僅個別允許實際使用的 CDN、分析標籤與表單送往位置。unsafe-inline 應以 nonce 或 hash 取代。"
+    technical_spec: |
+      # 為 {{ domain }} 階段式導入 CSP
+      # 1) 檢查現況
+      curl -sSI https://{{ domain }}/ | grep -i '^content-security-policy' || echo 'CSP: not set'
+
+      # 2) 第一階段：僅觀察違規（不影響頁面）
+      # add_header Content-Security-Policy-Report-Only \
+      #   "default-src 'self'; report-uri /csp-report" always;
+
+      # 3) 第二階段：依實際需求確定允許來源後改為強制模式
+      # add_header Content-Security-Policy \
+      #   "default-src 'self'; script-src 'self' 'nonce-<random>'; img-src 'self' data:; \
+      #    frame-ancestors 'self'; base-uri 'self'; form-action 'self'" always;
+
+      # 4) 依收集的違規報告將允許來源降至最小（不使用 unsafe-inline）
+      # 5) 檢測時觀察到的實際情況（修正前）：
+      #    {{ evidence | default('N/A') }}
+    verification_step: "於瀏覽器開發者工具確認 CSP 違規已排除，並重新執行免費檢測，確認 WEB_HEADER_CSP 為 PASS。"
+effort_minutes: 90
+required_context_vars:
+  - domain
+  - evidence

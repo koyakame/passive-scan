@@ -12,6 +12,10 @@ httpx==0.29.0
 dnspython==2.9.2
 cryptography==50.0.2
 
+# Step 4: trilingual rule dictionary (YAML) + sandboxed deterministic rendering.
+PyYAML==6.0.4
+Jinja2==3.1.6
+
 # Test tooling: the image can run the offline suite as a smoke check.
 pytest==9.2.0
 pytest-asyncio==1.5.0

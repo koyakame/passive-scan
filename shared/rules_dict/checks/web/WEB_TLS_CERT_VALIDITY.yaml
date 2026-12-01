@@ -1,0 +1,80 @@
+rule_id: WEB-TLS_CERT_VALIDITY
+check_id: WEB_TLS_CERT_VALIDITY
+version: 1.0.0
+title:
+  ja: "HTTPS 証明書が無効・期限切れ、またはホスト名が一致していません"
+  en: "The HTTPS certificate is invalid, expired or does not match the host name"
+  zh-HK: "HTTPS 憑證無效、已過期，或主機名稱不符"
+description:
+  ja: "提示される証明書チェーンが信頼された認証局に連なり、有効期限内で、SAN がアクセス先ホスト名を含む状態が PASS です。いずれかを満たさない場合は FAIL となり、総合スコアは 59（グレード D）に制限されます。"
+  en: "PASS requires a chain rooted in a trusted CA, a validity window covering today, and a SAN entry matching the requested host. Any violation is FAIL and caps the total score at 59 (grade D)."
+  zh-HK: "須由受信任憑證機構簽發、仍在有效期內，且 SAN 包含所存取的主機名稱方為 PASS。任一條件不符即為 FAIL，總分上限為 59（等級 D）。"
+business_impact: fail
+vendor_instruction:
+  ja:
+    subject_tag: "HTTPS 証明書の更新・中間証明書の導入"
+    action_summary: "証明書の期限切れ、自己署名、中間証明書の欠落、ホスト名不一致のいずれかが原因です。更新後は中間証明書を含むチェーン全体を配信し、SAN に実際に公開しているホスト名（例: example.com と www.example.com）をすべて含めてください。手動更新ではなく自動更新を設定し、期限切れの再発を防ぎます。"
+    technical_spec: |
+      # {{ domain }} の証明書チェーンを検証する
+      # 1) 現状確認（終了日・発行者・SAN・チェーン）
+      echo | openssl s_client -connect {{ domain }}:443 -servername {{ domain }} 2>/dev/null \
+        | openssl x509 -noout -subject -issuer -dates -ext subjectAltName
+      echo | openssl s_client -connect {{ domain }}:443 -servername {{ domain }} -showcerts 2>/dev/null \
+        | grep -c 'BEGIN CERTIFICATE'   # 2 以上が正常（サーバー証明書 + 中間証明書）
+
+      # 2) 中間証明書を含む fullchain を配信する（nginx の例）
+      # ssl_certificate     /etc/letsencrypt/live/{{ domain }}/fullchain.pem;
+      # ssl_certificate_key /etc/letsencrypt/live/{{ domain }}/privkey.pem;
+
+      # 3) 自動更新（90 日証明書を 30 日前に更新し、Web サーバーを再読み込み）
+      certbot renew --deploy-hook "systemctl reload nginx"
+
+      # 4) 診断時に観測した事実（修正前）:
+      #    {{ evidence | default('N/A') }}
+    verification_step: "openssl s_client の出力で有効期限・SAN・チェーン枚数（2 枚以上）を再確認し、無料の再診断で WEB_TLS_CERT_VALIDITY が PASS になることを確認してください。"
+  en:
+    subject_tag: "Renew the HTTPS certificate and serve the intermediate chain"
+    action_summary: "One of four problems is present: an expired certificate, a self-signed certificate, a missing intermediate certificate, or a host-name mismatch. After renewal, serve the full chain including the intermediate, and list every published host name (e.g. example.com and www.example.com) in the SAN. Automate renewal so the expiry cannot recur."
+    technical_spec: |
+      # Validate the certificate chain of {{ domain }}
+      # 1) Inspect the current state (dates, issuer, SAN, chain depth)
+      echo | openssl s_client -connect {{ domain }}:443 -servername {{ domain }} 2>/dev/null \
+        | openssl x509 -noout -subject -issuer -dates -ext subjectAltName
+      echo | openssl s_client -connect {{ domain }}:443 -servername {{ domain }} -showcerts 2>/dev/null \
+        | grep -c 'BEGIN CERTIFICATE'   # 2 or more is correct (leaf + intermediate)
+
+      # 2) Serve the full chain including the intermediate (nginx example)
+      # ssl_certificate     /etc/letsencrypt/live/{{ domain }}/fullchain.pem;
+      # ssl_certificate_key /etc/letsencrypt/live/{{ domain }}/privkey.pem;
+
+      # 3) Automate renewal (90-day certificate, renew 30 days early, reload the server)
+      certbot renew --deploy-hook "systemctl reload nginx"
+
+      # 4) Facts observed during the scan (before remediation):
+      #    {{ evidence | default('N/A') }}
+    verification_step: "Re-check the expiry, SAN and chain depth (2 or more certificates) in the openssl s_client output, then re-run the free scan and confirm WEB_TLS_CERT_VALIDITY is PASS."
+  zh-HK:
+    subject_tag: "更新 HTTPS 憑證並提供中繼憑證鏈"
+    action_summary: "問題可能為憑證過期、自簽憑證、缺少中繼憑證，或主機名稱不符。更新後請提供包含中繼憑證的完整鏈，並在 SAN 列出所有公開使用的主機名稱（例如 example.com 與 www.example.com）。請設定自動續期，避免再次過期。"
+    technical_spec: |
+      # 驗證 {{ domain }} 的憑證鏈
+      # 1) 檢查現況（效期、簽發者、SAN、鏈深度）
+      echo | openssl s_client -connect {{ domain }}:443 -servername {{ domain }} 2>/dev/null \
+        | openssl x509 -noout -subject -issuer -dates -ext subjectAltName
+      echo | openssl s_client -connect {{ domain }}:443 -servername {{ domain }} -showcerts 2>/dev/null \
+        | grep -c 'BEGIN CERTIFICATE'   # 應為 2 張以上（伺服器憑證 + 中繼憑證）
+
+      # 2) 提供包含中繼憑證的完整鏈（nginx 範例）
+      # ssl_certificate     /etc/letsencrypt/live/{{ domain }}/fullchain.pem;
+      # ssl_certificate_key /etc/letsencrypt/live/{{ domain }}/privkey.pem;
+
+      # 3) 設定自動續期（90 天憑證於到期前 30 天更新並重新載入）
+      certbot renew --deploy-hook "systemctl reload nginx"
+
+      # 4) 檢測時觀察到的實際情況（修正前）：
+      #    {{ evidence | default('N/A') }}
+    verification_step: "於 openssl s_client 輸出再次確認效期、SAN 與鏈張數（2 張以上），並重新執行免費檢測，確認 WEB_TLS_CERT_VALIDITY 為 PASS。"
+effort_minutes: 60
+required_context_vars:
+  - domain
+  - evidence

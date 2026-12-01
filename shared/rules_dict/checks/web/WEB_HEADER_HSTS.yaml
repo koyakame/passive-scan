@@ -1,0 +1,71 @@
+rule_id: WEB-HEADER_HSTS
+check_id: WEB_HEADER_HSTS
+version: 1.0.0
+title:
+  ja: "HSTS（Strict-Transport-Security）が未設定、または max-age が不足しています"
+  en: "HSTS (Strict-Transport-Security) is missing or its max-age is too short"
+  zh-HK: "HSTS（Strict-Transport-Security）未設定，或 max-age 過短"
+description:
+  ja: "https:// の応答に Strict-Transport-Security が付与され、max-age が 15,552,000 秒（180 日）以上である状態が PASS です。未設定または短い場合は WARN です。"
+  en: "PASS requires a Strict-Transport-Security header on the https:// response with max-age of at least 15,552,000 seconds (180 days). Missing or shorter values are WARN."
+  zh-HK: "https:// 回應須帶有 Strict-Transport-Security，且 max-age 至少 15,552,000 秒（180 日）方為 PASS；未設定或過短視為 WARN。"
+business_impact: warn
+vendor_instruction:
+  ja:
+    subject_tag: "HSTS ヘッダーの追加（max-age 180 日以上）"
+    action_summary: "https:// のすべての応答に Strict-Transport-Security を追加し、max-age を 15,552,000 秒以上に設定してください。最初は短い値で試験し、問題がなければ 1 年（31,536,000 秒）へ延ばします。includeSubDomains を付けると全サブドメインが HTTPS 必須になるため、HTTP のみのサブドメインが残っていないことを確認してから有効化してください。"
+    technical_spec: |
+      # {{ domain }} の HSTS ヘッダーを確認・追加する
+      # 1) 現状確認
+      curl -sSI https://{{ domain }}/ | grep -i '^strict-transport-security' || echo 'HSTS: not set'
+
+      # 2) nginx の設定例
+      # add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
+
+      # 3) Apache の設定例
+      # Header always set Strict-Transport-Security "max-age=31536000; includeSubDomains"
+
+      # 4) 段階導入: まず max-age=300 で検証し、問題がなければ 31536000 へ引き上げる
+      # 5) 診断時に観測した事実（修正前）:
+      #    {{ evidence | default('N/A') }}
+    verification_step: "curl -sSI https:// の応答で Strict-Transport-Security と max-age を確認し、無料の再診断で WEB_HEADER_HSTS が PASS になることを確認してください。"
+  en:
+    subject_tag: "Add the HSTS header with max-age of at least 180 days"
+    action_summary: "Add Strict-Transport-Security to every https:// response with max-age of at least 15,552,000 seconds. Start with a short value and raise it to one year (31,536,000 seconds) once nothing breaks. includeSubDomains makes HTTPS mandatory for every subdomain, so enable it only after confirming that no HTTP-only subdomain remains."
+    technical_spec: |
+      # Inspect and add the HSTS header for {{ domain }}
+      # 1) Inspect the current state
+      curl -sSI https://{{ domain }}/ | grep -i '^strict-transport-security' || echo 'HSTS: not set'
+
+      # 2) nginx example
+      # add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
+
+      # 3) Apache example
+      # Header always set Strict-Transport-Security "max-age=31536000; includeSubDomains"
+
+      # 4) Staged rollout: verify with max-age=300 first, then raise it to 31536000
+      # 5) Facts observed during the scan (before remediation):
+      #    {{ evidence | default('N/A') }}
+    verification_step: "Check the Strict-Transport-Security and max-age values in a curl -sSI response, then re-run the free scan and confirm WEB_HEADER_HSTS is PASS."
+  zh-HK:
+    subject_tag: "加入 HSTS 標頭（max-age 至少 180 日）"
+    action_summary: "請在所有 https:// 回應加入 Strict-Transport-Security，並將 max-age 設為至少 15,552,000 秒。可先以較短數值測試，確認無誤後提升至一年（31,536,000 秒）。啟用 includeSubDomains 會使所有子網域強制使用 HTTPS，請先確認已無僅提供 HTTP 的子網域。"
+    technical_spec: |
+      # 檢查並加入 {{ domain }} 的 HSTS 標頭
+      # 1) 檢查現況
+      curl -sSI https://{{ domain }}/ | grep -i '^strict-transport-security' || echo 'HSTS: not set'
+
+      # 2) nginx 設定範例
+      # add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
+
+      # 3) Apache 設定範例
+      # Header always set Strict-Transport-Security "max-age=31536000; includeSubDomains"
+
+      # 4) 階段式推行：先以 max-age=300 驗證，確認無誤後提升至 31536000
+      # 5) 檢測時觀察到的實際情況（修正前）：
+      #    {{ evidence | default('N/A') }}
+    verification_step: "以 curl -sSI 檢查回應中的 Strict-Transport-Security 與 max-age，並重新執行免費檢測，確認 WEB_HEADER_HSTS 為 PASS。"
+effort_minutes: 15
+required_context_vars:
+  - domain
+  - evidence

@@ -1,0 +1,62 @@
+rule_id: MAIL-SPF_EXISTS
+check_id: MAIL_SPF_EXISTS
+version: 1.0.0
+title:
+  ja: "SPF レコードが未設定または重複しています"
+  en: "SPF record is missing or duplicated"
+  zh-HK: "SPF 記錄缺失或重複"
+description:
+  ja: "送信ドメイン認証（SPF）は、v=spf1 で始まる TXT レコードが「ちょうど 1 件」公開されている必要があります。"
+  en: "Sender Policy Framework requires exactly one public TXT record starting with v=spf1."
+  zh-HK: "寄件人政策框架（SPF）要求公開且僅有一筆以 v=spf1 開頭的 TXT 記錄。"
+business_impact: fail
+vendor_instruction:
+  ja:
+    subject_tag: "SPF レコード未設定・重複の修正"
+    action_summary: "DNS に v=spf1 で始まる TXT レコードを 1 件だけ登録してください。2 件以上あると SPF は無効になります。送信に使うサーバー・サービスを列挙し、最後に -all を付けた 1 レコードに統合するのが安全です。"
+    technical_spec: |
+      # {{ domain }} の SPF を「1 レコード」に統一する
+      # 1) 現状確認（v=spf1 の件数を数える）
+      dig +short TXT {{ domain }} | grep -c "v=spf1"
+
+      # 2) 送信元を列挙した 1 レコードのみを残す（例）
+      {{ domain }}. 3600 IN TXT "v=spf1 include:_spf.example-mail.jp ip4:203.0.113.10 -all"
+
+      # 3) 重複する SPF レコードは削除する（SPF は 1 レコードのみ評価）
+      # 4) 診断時に観測した事実（修正前）:
+      #    {{ evidence | default('N/A') }}
+    verification_step: "DNS の TTL 経過後に無料の再診断を実行し、MAIL_SPF_EXISTS が PASS（v=spf1 が 1 件）になることを確認してください。"
+  en:
+    subject_tag: "Fix missing or duplicated SPF record"
+    action_summary: "Publish exactly one TXT record starting with v=spf1. Two or more SPF records invalidate each other. List every sending server or service and merge them into a single record that ends with -all."
+    technical_spec: |
+      # Consolidate {{ domain }} into a single SPF record
+      # 1) Inspect the current state (count v=spf1 records)
+      dig +short TXT {{ domain }} | grep -c "v=spf1"
+
+      # 2) Keep exactly one record listing every authorised sender (example)
+      {{ domain }}. 3600 IN TXT "v=spf1 include:_spf.example-mail.jp ip4:203.0.113.10 -all"
+
+      # 3) Delete all duplicate SPF records (only one record is evaluated)
+      # 4) Facts observed during the scan (before remediation):
+      #    {{ evidence | default('N/A') }}
+    verification_step: "After the DNS TTL expires, re-run the free scan and confirm MAIL_SPF_EXISTS is PASS (exactly one v=spf1 record)."
+  zh-HK:
+    subject_tag: "修正 SPF 記錄缺失或重複"
+    action_summary: "請於 DNS 發佈且僅發佈一筆以 v=spf1 開頭的 TXT 記錄。若存在兩筆以上，SPF 會互相失效。請列出所有寄送伺服器或服務，整合為一筆並以 -all 結尾。"
+    technical_spec: |
+      # 將 {{ domain }} 的 SPF 整合為單一記錄
+      # 1) 檢查現況（計算 v=spf1 記錄數量）
+      dig +short TXT {{ domain }} | grep -c "v=spf1"
+
+      # 2) 僅保留一筆列出所有授權寄件來源的記錄（範例）
+      {{ domain }}. 3600 IN TXT "v=spf1 include:_spf.example-mail.jp ip4:203.0.113.10 -all"
+
+      # 3) 刪除重複的 SPF 記錄（SPF 僅評估一筆）
+      # 4) 檢測時觀察到的實際情況（修正前）：
+      #    {{ evidence | default('N/A') }}
+    verification_step: "DNS TTL 生效後，請重新執行免費檢測，確認 MAIL_SPF_EXISTS 為 PASS（v=spf1 僅一筆）。"
+effort_minutes: 30
+required_context_vars:
+  - domain
+  - evidence

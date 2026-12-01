@@ -1,0 +1,182 @@
+# Vendor email wrapper — localized (ja / en / zh-HK) framing applied around every
+# rendered remediation packet. Pure data: the renderer is the only consumer and it
+# never invents copy of its own (Zero-LLM, 100% deterministic).
+version: 1.0.0
+
+roles:
+  dns_admin:
+    label:
+      ja: "ドメイン・メールサーバー管理会社"
+      en: "DNS & Mail Server Administrator"
+      zh-HK: "域名及電郵伺服器管理商"
+  web_vendor:
+    label:
+      ja: "Web制作会社・サーバー管理業者"
+      en: "Web Development & Hosting Vendor"
+      zh-HK: "網站開發及寄存服務商"
+  internal_ops:
+    label:
+      ja: "社内運用・法務担当者"
+      en: "Internal Operations & Legal"
+      zh-HK: "內部營運及法務負責人員"
+
+status_labels:
+  FAIL:
+    ja: "要対応"
+    en: "action required"
+    zh-HK: "需要處理"
+  WARN:
+    ja: "推奨改善"
+    en: "recommended"
+    zh-HK: "建議改善"
+
+impact_explanations:
+  fail:
+    ja: "重大: 主要な防御が欠けており、優先的な対応が必要です。"
+    en: "Critical: a primary control is missing and needs immediate attention."
+    zh-HK: "嚴重：主要防護措施缺失，需要優先處理。"
+  warn:
+    ja: "注意: 設定はありますが不十分で、改善余地があります。"
+    en: "Advisory: the control exists but is insufficient and should be improved."
+    zh-HK: "注意：已有設定但不足，建議改善。"
+
+cap_explanations:
+  CAP_WEB_TLS_CERT_VALIDITY_FAIL:
+    ja: "HTTPS 証明書が無効・期限切れ・名前不一致のため、総合スコアの上限は 59（グレード D）です。"
+    en: "The HTTPS certificate is invalid, expired or mismatched, so the total score is capped at 59 (grade D)."
+    zh-HK: "由於 HTTPS 憑證無效、過期或名稱不符，總分上限為 59（等級 D）。"
+  CAP_DOM_RDAP_EXPIRY_LOCK_FAIL:
+    ja: "ドメインの有効期限が 30 日以内のため、総合スコアの上限は 59（グレード D）です。"
+    en: "The domain expires within 30 days, so the total score is capped at 59 (grade D)."
+    zh-HK: "由於域名將於 30 日內到期，總分上限為 59（等級 D）。"
+  CAP_MAIL_SPF_AND_DMARC_MISSING:
+    ja: "SPF と DMARC の両方が未設定のため、総合スコアの上限は 69（グレード C）です。"
+    en: "Both SPF and DMARC are missing, so the total score is capped at 69 (grade C)."
+    zh-HK: "由於 SPF 與 DMARC 同時缺失，總分上限為 69（等級 C）。"
+
+email:
+  subject_prefix:
+    ja: "[要対応] "
+    en: "[Action Required] "
+    zh-HK: "[需要處理] "
+  subject_template:
+    ja: "{{ prefix }}{{ domain }} — {{ role_label }}（{{ count }} 件）"
+    en: "{{ prefix }}{{ domain }} — {{ role_label }} ({{ count }} item(s))"
+    zh-HK: "{{ prefix }}{{ domain }} — {{ role_label }}（{{ count }} 項）"
+  introduction:
+    ja: >-
+      {{ role_label }} ご担当者さま
+
+      {{ domain }} のパッシブ・セキュリティ診断を実施しました。外部から観測できる範囲で
+      {{ count }} 件の改善項目（想定作業時間 合計 {{ total_effort_minutes }} 分）を検出しました。
+      以下をそのままご確認いただけます。
+    en: >-
+      Dear {{ role_label }},
+
+      We ran a passive security scan of {{ domain }}. It found {{ count }} item(s) that can be
+      observed from the public internet (estimated total effort: {{ total_effort_minutes }} minutes).
+      Details follow.
+    zh-HK: >-
+      {{ role_label }} 負責人您好：
+
+      我們已對 {{ domain }} 完成被動式安全檢測，於公開網絡可觀察範圍內發現 {{ count }} 項
+      改善項目（預計總工時 {{ total_effort_minutes }} 分鐘）。詳情如下。
+  item_template:
+    ja: >-
+      ### {{ index }}. {{ title }}（{{ status_label }} / 想定工数 {{ effort_minutes }} 分）
+
+      **対応概要**: {{ action_summary }}
+
+      **技術仕様**:
+
+      {{ technical_spec }}
+
+      **確認方法**: {{ verification_step }}
+    en: >-
+      ### {{ index }}. {{ title }} ({{ status_label }} / effort {{ effort_minutes }} min)
+
+      **Summary**: {{ action_summary }}
+
+      **Technical specification**:
+
+      {{ technical_spec }}
+
+      **Verification**: {{ verification_step }}
+    zh-HK: >-
+      ### {{ index }}. {{ title }}（{{ status_label }} / 預計工時 {{ effort_minutes }} 分鐘）
+
+      **處理概要**：{{ action_summary }}
+
+      **技術規格**：
+
+      {{ technical_spec }}
+
+      **驗證方式**：{{ verification_step }}
+  # T0 (free report) hides the technical specification and the verification step.
+  t0_item_template:
+    ja: >-
+      ### {{ index }}. {{ title }}（{{ status_label }}）
+
+      **影響**: {{ impact_explanation }}
+
+      **対応概要**: {{ action_summary }}
+    en: >-
+      ### {{ index }}. {{ title }} ({{ status_label }})
+
+      **Impact**: {{ impact_explanation }}
+
+      **Summary**: {{ action_summary }}
+    zh-HK: >-
+      ### {{ index }}. {{ title }}（{{ status_label }}）
+
+      **影響**：{{ impact_explanation }}
+
+      **處理概要**：{{ action_summary }}
+  body_template:
+    ja: >-
+      {{ introduction }}
+
+      {{ items }}
+
+      {{ closing }}
+
+      ---
+
+      {{ signature }}
+    en: >-
+      {{ introduction }}
+
+      {{ items }}
+
+      {{ closing }}
+
+      ---
+
+      {{ signature }}
+    zh-HK: >-
+      {{ introduction }}
+
+      {{ items }}
+
+      {{ closing }}
+
+      ---
+
+      {{ signature }}
+  closing:
+    ja: >-
+      対応後は無料の再診断で改善をご確認いただけます。ご不明点があれば本メールへご返信ください。
+    en: >-
+      After the change, re-run the free scan to confirm the improvement. Reply to this email with any questions.
+    zh-HK: >-
+      完成調整後，可透過免費重新檢測確認改善情況。如有疑問，請直接回覆本郵件。
+  signature:
+    ja: >-
+      Passive Scan — パッシブ・セキュリティ診断（対象: {{ domain }}）
+      本メールは診断結果とルール辞書から決定論的に自動生成されています。
+    en: >-
+      Passive Scan — passive security assessment (target: {{ domain }})
+      This email is generated deterministically from the scan result and the rule dictionary.
+    zh-HK: >-
+      Passive Scan — 被動式安全檢測（目標：{{ domain }}）
+      本郵件由檢測結果與規則字典以決定性方式自動產生。

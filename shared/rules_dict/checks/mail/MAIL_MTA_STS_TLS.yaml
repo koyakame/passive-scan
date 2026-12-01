@@ -1,0 +1,71 @@
+rule_id: MAIL-MTA_STS_TLS
+check_id: MAIL_MTA_STS_TLS
+version: 1.0.0
+title:
+  ja: "MTA-STS が未設定または testing モードです"
+  en: "MTA-STS is missing or still in testing mode"
+  zh-HK: "MTA-STS 未設定或仍為 testing 模式"
+description:
+  ja: "_mta-sts.{domain} の TXT（v=STSv1）と https://mta-sts.{domain}/.well-known/mta-sts.txt を公開し、mode: enforce で SMTP over TLS を強制できます。"
+  en: "Publishing the _mta-sts.{domain} TXT record (v=STSv1) plus https://mta-sts.{domain}/.well-known/mta-sts.txt with mode: enforce forces TLS for inbound SMTP."
+  zh-HK: "發佈 _mta-sts.{domain} 的 TXT（v=STSv1）與 https://mta-sts.{domain}/.well-known/mta-sts.txt 並設定 mode: enforce，即可強制 SMTP 使用 TLS。"
+business_impact: warn
+vendor_instruction:
+  ja:
+    subject_tag: "MTA-STS の enforce 化"
+    action_summary: "DNS に _mta-sts の TXT レコードと、mta-sts サブドメインの HTTPS ポリシーファイルを用意し、検証期間は mode: testing、問題がなければ mode: enforce に切り替えてください。MX ホストと証明書が一致している必要があります。"
+    technical_spec: |
+      # {{ domain }} で MTA-STS を有効化する
+      # 1) DNS: ポリシーの存在を宣言（id は内容を変えたら更新する）
+      _mta-sts.{{ domain }}. 3600 IN TXT "v=STSv1; id=20261201T000000"
+      # 2) HTTPS: 証明書は mta-sts.{{ domain }} に対して有効であること
+      #    GET https://mta-sts.{{ domain }}/.well-known/mta-sts.txt
+      version: STSv1
+      mode: enforce
+      mx: mx1.example-mail.jp
+      mx: mx2.example-mail.jp
+      max_age: 604800
+      # 3) Content-Type: text/plain で配信し、キャッシュは max_age に従う
+      # 4) 診断時に観測した事実:
+      #    {{ evidence | default('N/A') }}
+    verification_step: "再診断で MAIL_MTA_STS_TLS が PASS（mode: enforce）になることを確認し、外部からテストメールが TLS で到達することを確認してください。"
+  en:
+    subject_tag: "Move MTA-STS to enforce mode"
+    action_summary: "Publish the _mta-sts TXT record in DNS and serve the HTTPS policy file on the mta-sts subdomain. Start with mode: testing, then switch to mode: enforce. The MX hosts must match valid certificates."
+    technical_spec: |
+      # Enable MTA-STS for {{ domain }}
+      # 1) DNS: announce the policy (bump id whenever the body changes)
+      _mta-sts.{{ domain }}. 3600 IN TXT "v=STSv1; id=20261201T000000"
+      # 2) HTTPS: the certificate must be valid for mta-sts.{{ domain }}
+      #    GET https://mta-sts.{{ domain }}/.well-known/mta-sts.txt
+      version: STSv1
+      mode: enforce
+      mx: mx1.example-mail.jp
+      mx: mx2.example-mail.jp
+      max_age: 604800
+      # 3) Serve it as text/plain and honour max_age in caches
+      # 4) Facts observed during the scan:
+      #    {{ evidence | default('N/A') }}
+    verification_step: "Re-run the scan and confirm MAIL_MTA_STS_TLS is PASS (mode: enforce), then verify that external test mail still arrives over TLS."
+  zh-HK:
+    subject_tag: "將 MTA-STS 調整為 enforce 模式"
+    action_summary: "請在 DNS 發佈 _mta-sts 的 TXT 記錄，並於 mta-sts 子網域提供 HTTPS 政策檔。先以 mode: testing 驗證，確認無誤後改為 mode: enforce；MX 主機需與憑證相符。"
+    technical_spec: |
+      # 為 {{ domain }} 啟用 MTA-STS
+      # 1) DNS：宣告政策存在（內容變更時請更新 id）
+      _mta-sts.{{ domain }}. 3600 IN TXT "v=STSv1; id=20261201T000000"
+      # 2) HTTPS：憑證需對 mta-sts.{{ domain }} 有效
+      #    GET https://mta-sts.{{ domain }}/.well-known/mta-sts.txt
+      version: STSv1
+      mode: enforce
+      mx: mx1.example-mail.jp
+      mx: mx2.example-mail.jp
+      max_age: 604800
+      # 3) 請以 text/plain 提供，並依 max_age 設定快取
+      # 4) 檢測時觀察到的實際情況：
+      #    {{ evidence | default('N/A') }}
+    verification_step: "重新檢測並確認 MAIL_MTA_STS_TLS 為 PASS（mode: enforce），再確認外部測試郵件仍可透過 TLS 送達。"
+effort_minutes: 120
+required_context_vars:
+  - domain
+  - evidence

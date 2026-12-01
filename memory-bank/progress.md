@@ -25,6 +25,13 @@
 - [ ] **Step 4 — Scoring engine + caps + golden tests**
   Normalization, WARN rounding, grade mapping, 3 caps, deterministic ordering.
   Done when golden fixtures reproduce expected scores bit-for-bit.
+- [x] **Step 4-B — `locale` schema/API support + deterministic rendering**
+  `app/rendering/{loader,renderer}.py` (sandboxed Jinja2, ja/en/zh-HK, T0 hides
+  `technical_spec`/`verification_step`, one vendor email per role) ·
+  `ScanRequest`/`ScanResult.locale` + `ScanResult.rendered` mirrored in
+  `scan_result.schema.json` · worker renders on completion ·
+  `GET /api/v1/scans/{job_id}?locale=` re-renders without touching the stored job ·
+  111 offline tests green.
 - [ ] **Step 5 — T0 frontend**
   Astro + Tailwind page, Turnstile widget, Pages Functions (rate limit, KV cache, polling),
   masked result rendering. Done when a real scan renders end-to-end.

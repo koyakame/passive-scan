@@ -1,0 +1,63 @@
+rule_id: MAIL-DKIM_CONFIG
+check_id: MAIL_DKIM_CONFIG
+version: 1.0.0
+title:
+  ja: "DKIM 署名鍵が確認できません"
+  en: "DKIM signing key could not be confirmed"
+  zh-HK: "無法確認 DKIM 簽章金鑰"
+description:
+  ja: "一般セレクタ（google / selector1 / selector2 / default など）の _domainkey TXT に、RSA 2048bit 以上または Ed25519 の公開鍵が必要です。"
+  en: "A _domainkey TXT record on a common selector (google, selector1, selector2, default, ...) must expose an RSA >=2048-bit or Ed25519 public key."
+  zh-HK: "常見選擇器（google、selector1、selector2、default 等）的 _domainkey TXT 需提供 RSA 2048 位以上或 Ed25519 公開金鑰。"
+business_impact: warn
+vendor_instruction:
+  ja:
+    subject_tag: "DKIM セレクタの公開と鍵長の確認"
+    action_summary: "メール配信事業者または自社 MTA で DKIM 署名を有効化し、セレクタ名と公開鍵を DNS に公開してください。鍵長は RSA 2048bit 以上、または Ed25519 を使用します。セレクタ名は一般的な名称（google, selector1 など）にすると継続監視しやすくなります。"
+    technical_spec: |
+      # {{ domain }} の DKIM 公開鍵を確認・公開する
+      # 1) 代表的なセレクタを確認
+      for s in google selector1 selector2 default s1 s2 k1; do
+        echo "== $s"; dig +short TXT ${s}._domainkey.{{ domain }}
+      done
+      # 2) 公開レコードの形式（RSA 2048bit 以上の例。p= は公開鍵 DER の Base64）
+      {{ selector | default('selector1') }}._domainkey.{{ domain }}. 3600 IN TXT "v=DKIM1; k=rsa; p=<BASE64_PUBLIC_KEY>"
+      # 3) 鍵長は 2048bit 以上を選択し、1024bit 鍵はローテーションする
+      # 4) 診断時に観測した事実:
+      #    {{ evidence | default('N/A') }}
+    verification_step: "再診断で MAIL_DKIM_CONFIG が PASS/WARN 以上になること、および配信事業者の DKIM 認証結果（d= と s=）が pass になることを確認してください。"
+  en:
+    subject_tag: "Publish DKIM selector and check key size"
+    action_summary: "Enable DKIM signing in your mail provider or MTA, then publish the selector and public key in DNS. Use RSA >=2048-bit or Ed25519, and prefer a common selector name (google, selector1, ...) so continuous monitoring can find it."
+    technical_spec: |
+      # Inspect and publish the DKIM key for {{ domain }}
+      # 1) Check the common selectors
+      for s in google selector1 selector2 default s1 s2 k1; do
+        echo "== $s"; dig +short TXT ${s}._domainkey.{{ domain }}
+      done
+      # 2) Record format (RSA >=2048-bit example; p= is the Base64 DER public key)
+      {{ selector | default('selector1') }}._domainkey.{{ domain }}. 3600 IN TXT "v=DKIM1; k=rsa; p=<BASE64_PUBLIC_KEY>"
+      # 3) Choose >=2048-bit keys and rotate any 1024-bit key
+      # 4) Facts observed during the scan:
+      #    {{ evidence | default('N/A') }}
+    verification_step: "Re-run the scan and confirm MAIL_DKIM_CONFIG is PASS or WARN, and check that the provider reports DKIM pass for the expected d= and s= values."
+  zh-HK:
+    subject_tag: "發佈 DKIM 選擇器並確認金鑰長度"
+    action_summary: "請於郵件服務商或自有 MTA 啟用 DKIM 簽章，並在 DNS 公開選擇器與公開金鑰。金鑰需為 RSA 2048 位以上或 Ed25519，並建議使用常見選擇器名稱（google、selector1 等）以利持續監控。"
+    technical_spec: |
+      # 檢查並發佈 {{ domain }} 的 DKIM 公開金鑰
+      # 1) 檢查常見選擇器
+      for s in google selector1 selector2 default s1 s2 k1; do
+        echo "== $s"; dig +short TXT ${s}._domainkey.{{ domain }}
+      done
+      # 2) 記錄格式（RSA 2048 位以上範例；p= 為公開金鑰 DER 的 Base64）
+      {{ selector | default('selector1') }}._domainkey.{{ domain }}. 3600 IN TXT "v=DKIM1; k=rsa; p=<BASE64_PUBLIC_KEY>"
+      # 3) 請選用 2048 位以上金鑰，並輪替 1024 位金鑰
+      # 4) 檢測時觀察到的實際情況：
+      #    {{ evidence | default('N/A') }}
+    verification_step: "重新檢測並確認 MAIL_DKIM_CONFIG 為 PASS 或 WARN，同時確認服務商回報的 DKIM 驗證（d= 與 s=）為 pass。"
+effort_minutes: 90
+required_context_vars:
+  - domain
+  - evidence
+  - selector

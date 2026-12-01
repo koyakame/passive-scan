@@ -1,0 +1,83 @@
+rule_id: WEB-TLS_PROTOCOL
+check_id: WEB_TLS_PROTOCOL
+version: 1.0.0
+title:
+  ja: "TLS 1.0 / 1.1 が有効、または TLS 1.2 以上のみに限定されていません"
+  en: "TLS 1.0/1.1 is still enabled, or the server is not limited to TLS 1.2 and above"
+  zh-HK: "TLS 1.0 / 1.1 仍啟用，或未限制僅使用 TLS 1.2 以上"
+description:
+  ja: "TLS 1.2 以上のみを受け付け、TLS 1.0 / 1.1 を無効化している状態が PASS です。旧プロトコルが応答する場合は WARN です（PCI DSS などの要件でも無効化が求められます）。"
+  en: "PASS requires accepting TLS 1.2 and above only, with TLS 1.0/1.1 disabled. A server that still answers on the legacy protocols is WARN (PCI DSS and similar frameworks require them to be off)."
+  zh-HK: "僅接受 TLS 1.2 以上並停用 TLS 1.0 / 1.1 為 PASS；若舊協定仍有回應則為 WARN（PCI DSS 等規範亦要求停用）。"
+business_impact: warn
+vendor_instruction:
+  ja:
+    subject_tag: "TLS 1.0 / 1.1 の無効化（TLS 1.2 以上へ統一）"
+    action_summary: "Web サーバーまたは CDN で TLS 1.0 と TLS 1.1 を無効化し、TLS 1.2 以上のみを受け付けてください。古い端末向けに残している場合も、現在の主要ブラウザはすべて TLS 1.2 に対応しているため影響は限定的です。あわせて TLS 1.3 を有効化すると速度面でも有利です。"
+    technical_spec: |
+      # {{ domain }} が受け付ける TLS バージョンを確認する
+      # 1) 旧プロトコルが応答するか確認（応答すれば要修正）
+      for v in tls1 tls1_1 tls1_2 tls1_3; do
+        printf '%s: ' "$v"
+        echo | openssl s_client -connect {{ domain }}:443 -servername {{ domain }} -$v 2>&1 \
+          | grep -q 'Cipher is' && echo OK || echo NG
+      done
+
+      # 2) nginx の設定例（旧プロトコルを無効化）
+      # ssl_protocols TLSv1.2 TLSv1.3;
+      # ssl_prefer_server_ciphers off;
+
+      # 3) Apache の設定例
+      # SSLProtocol all -SSLv3 -TLSv1 -TLSv1.1
+
+      # 4) 診断時に観測した事実（修正前）:
+      #    {{ evidence | default('N/A') }}
+    verification_step: "openssl s_client で -tls1 と -tls1_1 が失敗し、-tls1_2 / -tls1_3 が成功することを確認したうえで、無料の再診断で WEB_TLS_PROTOCOL が PASS になることを確認してください。"
+  en:
+    subject_tag: "Disable TLS 1.0/1.1 and require TLS 1.2 or newer"
+    action_summary: "Disable TLS 1.0 and TLS 1.1 on the web server or CDN and accept TLS 1.2 and above only. Every current mainstream browser supports TLS 1.2, so the impact on visitors is minimal even if the legacy protocols were kept for old devices. Enabling TLS 1.3 as well improves handshake performance."
+    technical_spec: |
+      # Check which TLS versions {{ domain }} accepts
+      # 1) See whether the legacy protocols still answer (an answer means fix required)
+      for v in tls1 tls1_1 tls1_2 tls1_3; do
+        printf '%s: ' "$v"
+        echo | openssl s_client -connect {{ domain }}:443 -servername {{ domain }} -$v 2>&1 \
+          | grep -q 'Cipher is' && echo OK || echo NG
+      done
+
+      # 2) nginx example (disable the legacy protocols)
+      # ssl_protocols TLSv1.2 TLSv1.3;
+      # ssl_prefer_server_ciphers off;
+
+      # 3) Apache example
+      # SSLProtocol all -SSLv3 -TLSv1 -TLSv1.1
+
+      # 4) Facts observed during the scan (before remediation):
+      #    {{ evidence | default('N/A') }}
+    verification_step: "Confirm with openssl s_client that -tls1 and -tls1_1 fail while -tls1_2 and -tls1_3 succeed, then re-run the free scan and confirm WEB_TLS_PROTOCOL is PASS."
+  zh-HK:
+    subject_tag: "停用 TLS 1.0 / 1.1，統一採用 TLS 1.2 以上"
+    action_summary: "請於網頁伺服器或 CDN 停用 TLS 1.0 與 TLS 1.1，僅接受 TLS 1.2 以上。現行主流瀏覽器均支援 TLS 1.2，即使過去為舊裝置保留，影響亦有限。同時啟用 TLS 1.3 亦可提升連線效能。"
+    technical_spec: |
+      # 檢查 {{ domain }} 支援的 TLS 版本
+      # 1) 確認舊協定是否仍有回應（有回應即需修正）
+      for v in tls1 tls1_1 tls1_2 tls1_3; do
+        printf '%s: ' "$v"
+        echo | openssl s_client -connect {{ domain }}:443 -servername {{ domain }} -$v 2>&1 \
+          | grep -q 'Cipher is' && echo OK || echo NG
+      done
+
+      # 2) nginx 設定範例（停用舊協定）
+      # ssl_protocols TLSv1.2 TLSv1.3;
+      # ssl_prefer_server_ciphers off;
+
+      # 3) Apache 設定範例
+      # SSLProtocol all -SSLv3 -TLSv1 -TLSv1.1
+
+      # 4) 檢測時觀察到的實際情況（修正前）：
+      #    {{ evidence | default('N/A') }}
+    verification_step: "以 openssl s_client 確認 -tls1 與 -tls1_1 失敗、-tls1_2 / -tls1_3 成功，並重新執行免費檢測，確認 WEB_TLS_PROTOCOL 為 PASS。"
+effort_minutes: 30
+required_context_vars:
+  - domain
+  - evidence

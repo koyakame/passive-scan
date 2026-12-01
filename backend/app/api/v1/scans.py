@@ -11,17 +11,20 @@ from __future__ import annotations
 import logging
 from typing import Any, cast
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 
 from app.core.security import settings_from_request, verify_internal_secret
 from app.core.ssrf import ERROR_DNS_RESOLUTION_FAILED, validate_target
 from app.core.store import JOB_STATUSES, JobStore, new_job_id
 from app.core.validators import ERROR_SSRF_BLOCKED, DomainValidationError
+from app.rendering.renderer import render_localized_report
 from app.schemas.scan import (
     JobStatus,
+    Locale,
     ScanJobAccepted,
     ScanJobStatusResponse,
     ScanRequest,
+    ScanResult,
     Tier,
 )
 
@@ -62,6 +65,15 @@ def _http_status_for(error: DomainValidationError) -> int:
     return status.HTTP_400_BAD_REQUEST
 
 
+def _rerendered(stored_result: Any, locale: Locale | None) -> Any:
+    """Re-render ``rendered`` for ``locale``; the stored job is never mutated."""
+    if locale is None or stored_result is None:
+        return stored_result
+    stored = ScanResult.model_validate(stored_result)
+    rendered = render_localized_report(stored, locale=locale)
+    return stored.model_copy(update={"locale": locale, "rendered": rendered}).model_dump(mode="json")
+
+
 @router.post("", status_code=status.HTTP_202_ACCEPTED, response_model=ScanJobAccepted)
 async def enqueue_scan(payload: ScanRequest, request: Request) -> ScanJobAccepted:
     """Queue a scan for ``payload.domain`` (T0 by default)."""
@@ -98,7 +110,9 @@ async def enqueue_scan(payload: ScanRequest, request: Request) -> ScanJobAccepte
         job_id, domain=domain, tier=payload.tier, tenant_id=payload.tenant_id
     )
     try:
-        await request.app.state.enqueue_scan(job_id, domain, payload.tier, payload.tenant_id)
+        await request.app.state.enqueue_scan(
+            job_id, domain, payload.tier, payload.tenant_id, payload.locale
+        )
     except Exception:
         logger.exception("scan_enqueue_failed job_id=%s", job_id)
         await store.fail(job_id, ERROR_INTERNAL)
@@ -118,8 +132,18 @@ async def enqueue_scan(payload: ScanRequest, request: Request) -> ScanJobAccepte
 
 
 @router.get("/{job_id}", response_model=ScanJobStatusResponse)
-async def get_scan(job_id: str, request: Request) -> ScanJobStatusResponse:
-    """Job status plus the full result once the job is terminal."""
+async def get_scan(
+    job_id: str,
+    request: Request,
+    locale: Locale | None = Query(
+        default=None, description="Re-render the localized remediation packet in this locale."
+    ),
+) -> ScanJobStatusResponse:
+    """Job status plus the full result once the job is terminal.
+
+    ``?locale=`` re-renders ``result.rendered`` from the stored (unmasked) document,
+    so switching language never triggers a rescan and never mutates the job.
+    """
     store: JobStore = request.app.state.job_store
     record = await store.get(job_id)
     if record is None:
@@ -132,6 +156,6 @@ async def get_scan(job_id: str, request: Request) -> ScanJobStatusResponse:
         status=_status_of(record),
         domain=record.get("domain") or None,
         tier=cast(Tier | None, record.get("tier") or None),
-        result=record.get("result"),
+        result=_rerendered(record.get("result"), locale),
         error_code=record.get("error_code") or None,
     )

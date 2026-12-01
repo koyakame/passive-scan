@@ -1,0 +1,74 @@
+rule_id: DOM-CT_SUBDOMAIN_HYGIENE
+check_id: DOM_CT_SUBDOMAIN_HYGIENE
+version: 1.0.0
+title:
+  ja: "証明書透明性ログに不要なサブドメインが公開されています"
+  en: "Certificate Transparency logs expose unnecessary subdomains"
+  zh-HK: "憑證透明度記錄公開了非必要的子網域"
+description:
+  ja: "CT ログに記録されたサブドメインが、現在も意図して運用されているものだけである状態が PASS です。廃止済み・検証用・社内用途のホスト名が残っていると、攻撃者の探索リストに載り続けます。"
+  en: "PASS means every subdomain recorded in CT logs is still intentionally operated. Host names for retired services, test environments or internal tooling keep the site on attackers' reconnaissance lists."
+  zh-HK: "CT 記錄中的子網域僅限目前仍在營運者方為 PASS；若殘留已停用、測試或內部用途的主機名稱，將持續出現在攻擊者的偵察清單中。"
+business_impact: warn
+vendor_instruction:
+  ja:
+    subject_tag: "CT ログに露出した不要サブドメインの整理"
+    action_summary: "証明書の発行履歴からサブドメインの一覧を確認し、廃止済みホストの DNS レコードと証明書を削除してください。開発・ステージング環境は wildcard 証明書ではなく、アクセス制限をかけた個別ホストに分離します。削除しても CT ログの履歴自体は残るため、今後発行する証明書の範囲を絞ることが重要です。"
+    technical_spec: |
+      # {{ domain }} の証明書発行履歴からサブドメインを棚卸しする
+      # 1) CT ログの確認（crt.sh の JSON 出力から重複を除く）
+      curl -sS 'https://crt.sh/?q=%25.{{ domain }}&output=json' \
+        | python3 -c 'import json,sys; print("\n".join(sorted({n.strip() for r in json.load(sys.stdin) for n in r["name_value"].splitlines()})))'
+
+      # 2) 各ホストの現状確認（解決しない = 廃止候補）
+      for h in dev.{{ domain }} staging.{{ domain }} old.{{ domain }}; do
+        printf '%s -> ' "$h"; dig +short "$h" A | head -1 || true
+      done
+
+      # 3) 廃止したホストの DNS レコードと不要な証明書を削除する
+      # 4) 新規証明書は必要なホスト名のみに限定し、wildcard の常用を避ける
+      # 5) 診断時に観測した事実（修正前）:
+      #    {{ evidence | default('N/A') }}
+    verification_step: "CT ログの一覧と DNS の棚卸し結果を照合し、不要ホストが解決しない状態にしたうえで、無料の再診断で DOM_CT_SUBDOMAIN_HYGIENE が PASS になることを確認してください。"
+  en:
+    subject_tag: "Clean up unnecessary subdomains exposed in CT logs"
+    action_summary: "List the subdomains from certificate issuance history and remove the DNS records and certificates of retired hosts. Keep development and staging hosts separate, behind access controls, instead of covering them with a wildcard certificate. Deleting a host does not erase the CT log history, so narrowing the scope of future certificates matters most."
+    technical_spec: |
+      # Inventory subdomains from the certificate history of {{ domain }}
+      # 1) Read the CT logs (deduplicate the crt.sh JSON output)
+      curl -sS 'https://crt.sh/?q=%25.{{ domain }}&output=json' \
+        | python3 -c 'import json,sys; print("\n".join(sorted({n.strip() for r in json.load(sys.stdin) for n in r["name_value"].splitlines()})))'
+
+      # 2) Check each host (no answer = retirement candidate)
+      for h in dev.{{ domain }} staging.{{ domain }} old.{{ domain }}; do
+        printf '%s -> ' "$h"; dig +short "$h" A | head -1 || true
+      done
+
+      # 3) Delete the DNS records and unneeded certificates of retired hosts
+      # 4) Scope new certificates to the host names you need; avoid routine wildcards
+      # 5) Facts observed during the scan (before remediation):
+      #    {{ evidence | default('N/A') }}
+    verification_step: "Reconcile the CT log inventory with DNS, leave no unnecessary host resolving, then re-run the free scan and confirm DOM_CT_SUBDOMAIN_HYGIENE is PASS."
+  zh-HK:
+    subject_tag: "清理 CT 記錄中暴露的非必要子網域"
+    action_summary: "請依憑證簽發歷史列出子網域，刪除已停用主機的 DNS 記錄與憑證。開發與測試環境應以受存取控制的獨立主機區隔，避免長期使用萬用字元憑證。刪除主機不會抹除 CT 記錄歷史，因此關鍵在於限縮未來憑證的涵蓋範圍。"
+    technical_spec: |
+      # 依 {{ domain }} 的憑證簽發歷史盤點子網域
+      # 1) 查閱 CT 記錄（去除 crt.sh JSON 輸出的重複項）
+      curl -sS 'https://crt.sh/?q=%25.{{ domain }}&output=json' \
+        | python3 -c 'import json,sys; print("\n".join(sorted({n.strip() for r in json.load(sys.stdin) for n in r["name_value"].splitlines()})))'
+
+      # 2) 檢查各主機現況（無解析結果者為停用候選）
+      for h in dev.{{ domain }} staging.{{ domain }} old.{{ domain }}; do
+        printf '%s -> ' "$h"; dig +short "$h" A | head -1 || true
+      done
+
+      # 3) 刪除已停用主機的 DNS 記錄與多餘憑證
+      # 4) 新憑證僅涵蓋所需主機名稱，避免例行使用萬用字元
+      # 5) 檢測時觀察到的實際情況（修正前）：
+      #    {{ evidence | default('N/A') }}
+    verification_step: "比對 CT 記錄清單與 DNS 盤點結果，使非必要主機不再解析，並重新執行免費檢測，確認 DOM_CT_SUBDOMAIN_HYGIENE 為 PASS。"
+effort_minutes: 180
+required_context_vars:
+  - domain
+  - evidence

@@ -23,6 +23,8 @@ from jsonschema import Draft202012Validator
 
 from app.core.config import Settings, get_settings, resolve_shared_dir
 from app.core.store import JobStore, RedisJobStore
+from app.rendering.renderer import render_localized_report
+from app.schemas.scan import Locale
 from app.workers.mock_scanner import build_mock_result
 
 SCAN_JOB_NAME = "scan_job"
@@ -77,21 +79,26 @@ async def scan_job(
     domain: str,
     tier: str = "T0",
     tenant_id: str = "default",
+    locale: Locale = "ja",
 ) -> dict[str, Any]:
-    """ARQ job entry point: compute, validate, persist."""
+    """ARQ job entry point: compute, render, validate, persist."""
     store: JobStore = ctx["job_store"]
     await store.mark_in_progress(job_id)
     try:
-        document = build_mock_result(
-            job_id=job_id, domain=domain, tier=tier, tenant_id=tenant_id
-        ).model_dump(mode="json")
+        result = build_mock_result(
+            job_id=job_id, domain=domain, tier=tier, tenant_id=tenant_id, locale=locale
+        )
+        result.rendered = render_localized_report(result, locale=locale)
+        document = result.model_dump(mode="json")
         validate_scan_result(document)
     except Exception:
         logger.exception("scan_job_failed job_id=%s", job_id)
         await store.fail(job_id, "INTERNAL_ERROR")
         raise
     await store.complete(job_id, document)
-    logger.info("scan_job_finished job_id=%s domain=%s tier=%s", job_id, domain, tier)
+    logger.info(
+        "scan_job_finished job_id=%s domain=%s tier=%s locale=%s", job_id, domain, tier, locale
+    )
     return document
 
 
@@ -112,10 +119,17 @@ class ArqJobQueue:
         return self._pool
 
     async def __call__(
-        self, job_id: str, domain: str, tier: str = "T0", tenant_id: str = "default"
+        self,
+        job_id: str,
+        domain: str,
+        tier: str = "T0",
+        tenant_id: str = "default",
+        locale: Locale = "ja",
     ) -> None:
         pool = await self._get_pool()
-        await pool.enqueue_job(SCAN_JOB_NAME, job_id, domain, tier, tenant_id, _job_id=job_id)
+        await pool.enqueue_job(
+            SCAN_JOB_NAME, job_id, domain, tier, tenant_id, locale, _job_id=job_id
+        )
 
     async def aclose(self) -> None:
         if self._pool is not None:

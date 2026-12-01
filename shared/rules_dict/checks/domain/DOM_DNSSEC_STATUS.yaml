@@ -1,0 +1,83 @@
+rule_id: DOM-DNSSEC_STATUS
+check_id: DOM_DNSSEC_STATUS
+version: 1.0.0
+title:
+  ja: "DNSSEC が署名されていないか、検証可能な状態になっていません"
+  en: "DNSSEC is not signed, or the chain is not in a validating state"
+  zh-HK: "DNSSEC 未簽署，或未處於可驗證狀態"
+description:
+  ja: "親ゾーンに DS レコードが存在し、DNSKEY と整合して検証が通る状態が PASS です。未署名、または DS と DNSKEY が不一致の場合は WARN です（DNS 応答の改ざん検知ができない状態です）。"
+  en: "PASS requires a DS record in the parent zone that matches the zone's DNSKEY so validation succeeds. Unsigned zones, or a DS/DNSKEY mismatch, are WARN — response tampering cannot be detected."
+  zh-HK: "父區域存在 DS 記錄並與 DNSKEY 相符、驗證通過方為 PASS；未簽署或 DS 與 DNSKEY 不一致則為 WARN（無法偵測 DNS 回應遭竄改）。"
+business_impact: warn
+vendor_instruction:
+  ja:
+    subject_tag: "DNSSEC の有効化（DS レコード登録と鍵整合の確認）"
+    action_summary: "DNS プロバイダーで DNSSEC 署名を有効化し、生成された DS レコードをドメインの親ゾーン（レジストラまたは上位 DNS）へ登録してください。署名だけ有効にして DS 未登録では検証されず、逆に DS だけ残して鍵を失うと解決不能になります。鍵のロールオーバー手順と、署名期限の監視も併せて設定します。"
+    technical_spec: |
+      # {{ domain }} の DNSSEC 状態を確認・有効化する
+      # 1) 現状確認（AD フラグと DS / DNSKEY の有無）
+      dig +dnssec +short DNSKEY {{ domain }}
+      dig +short DS {{ domain }}
+      dig +dnssec {{ domain }} A | grep -E 'flags:|status:'
+
+      # 2) DNS プロバイダー側で DNSSEC 署名を有効化し、DS を取得する
+      #    （例: Cloudflare / Route 53 / お名前.com の DNSSEC 設定画面）
+
+      # 3) 取得した DS を親ゾーン（レジストラ）へ登録する
+      #    例: {{ domain }}. 3600 IN DS 2371 13 2 <digest>
+
+      # 4) 検証コマンド（AD フラグが付与されれば検証成功）
+      dig +dnssec {{ domain }} A | grep -q 'flags:.* ad' && echo DNSSEC_OK || echo DNSSEC_NG
+
+      # 5) 診断時に観測した事実（修正前）:
+      #    {{ evidence | default('N/A') }}
+    verification_step: "dig +dnssec の応答に ad フラグが付き、DNSKEY と DS が整合していることを確認したうえで、無料の再診断で DOM_DNSSEC_STATUS が PASS になることを確認してください。"
+  en:
+    subject_tag: "Enable DNSSEC (publish the DS record and keep keys consistent)"
+    action_summary: "Enable DNSSEC signing at the DNS provider and publish the resulting DS record in the parent zone (registrar or upstream DNS). Signing without a DS record is never validated, while a DS record left behind after losing the keys makes the zone unresolvable. Document the key rollover procedure and monitor signature expiry as well."
+    technical_spec: |
+      # Inspect and enable DNSSEC for {{ domain }}
+      # 1) Inspect the current state (AD flag, DS and DNSKEY presence)
+      dig +dnssec +short DNSKEY {{ domain }}
+      dig +short DS {{ domain }}
+      dig +dnssec {{ domain }} A | grep -E 'flags:|status:'
+
+      # 2) Enable DNSSEC signing at the DNS provider and copy the DS record
+      #    (e.g. the DNSSEC page of Cloudflare / Route 53 / your registrar)
+
+      # 3) Publish the DS record in the parent zone (registrar side)
+      #    e.g. {{ domain }}. 3600 IN DS 2371 13 2 <digest>
+
+      # 4) Validation check (the AD flag means validation succeeded)
+      dig +dnssec {{ domain }} A | grep -q 'flags:.* ad' && echo DNSSEC_OK || echo DNSSEC_NG
+
+      # 5) Facts observed during the scan (before remediation):
+      #    {{ evidence | default('N/A') }}
+    verification_step: "Confirm that dig +dnssec answers with the ad flag and that DNSKEY and DS are consistent, then re-run the free scan and confirm DOM_DNSSEC_STATUS is PASS."
+  zh-HK:
+    subject_tag: "啟用 DNSSEC（註冊 DS 記錄並確認金鑰一致）"
+    action_summary: "請於 DNS 服務商啟用 DNSSEC 簽署，並將產生的 DS 記錄註冊到父區域（註冊商或上層 DNS）。僅簽署而未註冊 DS 不會被驗證；反之若遺失金鑰卻保留 DS，將導致無法解析。請同時建立金鑰輪替程序與簽章到期監控。"
+    technical_spec: |
+      # 檢查並啟用 {{ domain }} 的 DNSSEC
+      # 1) 檢查現況（AD 旗標與 DS / DNSKEY 是否存在）
+      dig +dnssec +short DNSKEY {{ domain }}
+      dig +short DS {{ domain }}
+      dig +dnssec {{ domain }} A | grep -E 'flags:|status:'
+
+      # 2) 於 DNS 服務商啟用 DNSSEC 簽署並取得 DS
+      #    （例如 Cloudflare / Route 53 / 註冊商的 DNSSEC 設定頁）
+
+      # 3) 將 DS 註冊到父區域（註冊商）
+      #    例如 {{ domain }}. 3600 IN DS 2371 13 2 <digest>
+
+      # 4) 驗證指令（出現 AD 旗標代表驗證成功）
+      dig +dnssec {{ domain }} A | grep -q 'flags:.* ad' && echo DNSSEC_OK || echo DNSSEC_NG
+
+      # 5) 檢測時觀察到的實際情況（修正前）：
+      #    {{ evidence | default('N/A') }}
+    verification_step: "確認 dig +dnssec 回應帶有 ad 旗標，且 DNSKEY 與 DS 一致，並重新執行免費檢測，確認 DOM_DNSSEC_STATUS 為 PASS。"
+effort_minutes: 120
+required_context_vars:
+  - domain
+  - evidence

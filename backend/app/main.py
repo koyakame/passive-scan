@@ -29,8 +29,8 @@ from app.workers.worker import ArqJobQueue
 
 logger = logging.getLogger(__name__)
 
-#: ``(job_id, domain, tier, tenant_id) -> None`` (ARQ enqueue or an inline test double).
-EnqueueScan = Callable[[str, str, str, str], Awaitable[None]]
+#: ``(job_id, domain, tier, tenant_id, locale) -> None`` (ARQ enqueue or an inline test double).
+EnqueueScan = Callable[[str, str, str, str, str], Awaitable[None]]
 
 
 def create_app(

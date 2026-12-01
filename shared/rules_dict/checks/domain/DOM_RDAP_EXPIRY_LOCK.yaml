@@ -1,0 +1,74 @@
+rule_id: DOM-RDAP_EXPIRY_LOCK
+check_id: DOM_RDAP_EXPIRY_LOCK
+version: 1.0.0
+title:
+  ja: "ドメインの有効期限が迫っている、または移管ロックが未設定です"
+  en: "The domain is close to expiry, or the transfer lock is not set"
+  zh-HK: "網域即將到期，或未設定轉移鎖定"
+description:
+  ja: "RDAP で取得した有効期限が 30 日以上先で、かつステータスに clientTransferProhibited（移管ロック）が含まれる状態が PASS です。いずれかを満たさない場合は FAIL となり、総合スコアは 59（グレード D）に制限されます。"
+  en: "PASS requires an RDAP expiry at least 30 days away and a clientTransferProhibited status (registrar transfer lock). Failing either is FAIL and caps the total score at 59 (grade D)."
+  zh-HK: "RDAP 顯示到期日仍有 30 日以上，且狀態包含 clientTransferProhibited（轉移鎖定）方為 PASS；任一不符即為 FAIL，總分上限為 59（等級 D）。"
+business_impact: fail
+vendor_instruction:
+  ja:
+    subject_tag: "ドメインの更新と移管ロック（clientTransferProhibited）の設定"
+    action_summary: "有効期限が近い場合は、失効するとサイトもメールも停止するため速やかに更新してください。あわせてレジストラの管理画面で移管ロック（clientTransferProhibited）を有効にし、登録者のメールアドレスが現在も受信可能であることを確認します。自動更新と支払い方法の有効性も併せて確認してください。"
+    technical_spec: |
+      # {{ domain }} の登録状態を RDAP で確認する
+      # 1) 有効期限・ステータス・レジストラを確認
+      curl -sS https://rdap.org/domain/{{ domain }} \
+        | python3 -c 'import json,sys; d=json.load(sys.stdin); print("expires:", [e["eventDate"] for e in d.get("events",[]) if e["eventAction"]=="expiration"]); print("status:", d.get("status")); print("registrar:", next((e.get("vcardArray",[None,[]])[1][1][3] for e in d.get("entities",[]) if "registrar" in e.get("roles",[])), "unknown"))'
+
+      # 2) レジストラ管理画面での設定
+      #    - 自動更新: ON
+      #    - 移管ロック (clientTransferProhibited): ON
+      #    - 登録者メールアドレス: 受信可能なアドレスへ更新
+      #    - WHOIS 公開情報 / 連絡先: 最新化
+
+      # 3) 期限前に更新されない場合は、DNS が失効しサイトとメールが同時に停止する
+      # 4) 診断時に観測した事実（修正前）:
+      #    {{ evidence | default('N/A') }}
+    verification_step: "https://rdap.org/domain/ で有効期限が 30 日以上先になり、status に clientTransferProhibited が含まれることを確認したうえで、無料の再診断で DOM_RDAP_EXPIRY_LOCK が PASS になることを確認してください。"
+  en:
+    subject_tag: "Renew the domain and enable clientTransferProhibited"
+    action_summary: "If the expiry is near, renew now: a lapse stops both the website and email. In the registrar console, enable the transfer lock (clientTransferProhibited) and confirm the registrant email address still receives mail. Verify auto-renew and that the payment method is valid."
+    technical_spec: |
+      # Check the registration state of {{ domain }} over RDAP
+      # 1) Expiry, status and registrar
+      curl -sS https://rdap.org/domain/{{ domain }} \
+        | python3 -c 'import json,sys; d=json.load(sys.stdin); print("expires:", [e["eventDate"] for e in d.get("events",[]) if e["eventAction"]=="expiration"]); print("status:", d.get("status")); print("registrar:", next((e.get("vcardArray",[None,[]])[1][1][3] for e in d.get("entities",[]) if "registrar" in e.get("roles",[])), "unknown"))'
+
+      # 2) Settings in the registrar console
+      #    - Auto-renew: ON
+      #    - Transfer lock (clientTransferProhibited): ON
+      #    - Registrant email: a mailbox that actually receives mail
+      #    - WHOIS contact details: current
+
+      # 3) Without a timely renewal the DNS registration lapses and site + mail stop together
+      # 4) Facts observed during the scan (before remediation):
+      #    {{ evidence | default('N/A') }}
+    verification_step: "Confirm at https://rdap.org/domain/ that the expiry is at least 30 days away and that status includes clientTransferProhibited, then re-run the free scan and confirm DOM_RDAP_EXPIRY_LOCK is PASS."
+  zh-HK:
+    subject_tag: "續期網域並啟用 clientTransferProhibited"
+    action_summary: "若即將到期請立即續期，網域失效將同時導致網站與電郵中斷。請於註冊商後台啟用轉移鎖定（clientTransferProhibited），並確認註冊人電郵仍可正常收信。同時檢查自動續期與付款方式是否有效。"
+    technical_spec: |
+      # 透過 RDAP 檢查 {{ domain }} 的註冊狀態
+      # 1) 到期日、狀態與註冊商
+      curl -sS https://rdap.org/domain/{{ domain }} \
+        | python3 -c 'import json,sys; d=json.load(sys.stdin); print("expires:", [e["eventDate"] for e in d.get("events",[]) if e["eventAction"]=="expiration"]); print("status:", d.get("status")); print("registrar:", next((e.get("vcardArray",[None,[]])[1][1][3] for e in d.get("entities",[]) if "registrar" in e.get("roles",[])), "unknown"))'
+
+      # 2) 註冊商後台設定
+      #    - 自動續期：開啟
+      #    - 轉移鎖定（clientTransferProhibited）：開啟
+      #    - 註冊人電郵：可正常收信的信箱
+      #    - WHOIS 聯絡資料：更新至最新
+
+      # 3) 若未及時續期，DNS 註冊失效會同時中斷網站與電郵
+      # 4) 檢測時觀察到的實際情況（修正前）：
+      #    {{ evidence | default('N/A') }}
+    verification_step: "於 https://rdap.org/domain/ 確認到期日仍有 30 日以上，且 status 包含 clientTransferProhibited，並重新執行免費檢測，確認 DOM_RDAP_EXPIRY_LOCK 為 PASS。"
+effort_minutes: 20
+required_context_vars:
+  - domain
+  - evidence
