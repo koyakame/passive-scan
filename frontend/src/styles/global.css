@@ -1,0 +1,54 @@
+/**
+ * Tailwind v3 entry for the T0 frontend.
+ *
+ * Only three things live here: the Tailwind layers, the semantic colour tokens
+ * consumed by `BaseLayout.astro` (`bg-canvas`, `text-ink`, `border-line`, …) and
+ * a single focus-ring rule. `tailwind.config.mjs` maps each token to a utility,
+ * so the palette stays declared once, here, as plain CSS custom properties.
+ *
+ * Tailwind v4 (`@theme`) is intentionally not used: its native `@tailwindcss/oxide`
+ * and `lightningcss` binaries abort with `Illegal instruction` on non-AVX2 CPUs.
+ */
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --color-canvas: #f5f7fa;
+  --color-surface: #ffffff;
+  --color-ink: #101828;
+  --color-muted: #475467;
+  --color-line: #e4e7ec;
+  --color-brand: #1c4ed8;
+  --color-brand-soft: #e8efff;
+  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", "Noto Sans JP",
+    "Noto Sans TC", sans-serif;
+}
+
+@layer base {
+  :focus-visible {
+    outline: 2px solid var(--color-brand);
+    outline-offset: 2px;
+  }
+}
+
+/*
+ * Dark scheme. Every utility resolves to `var(--color-*)`, so overriding the
+ * variables here recolours the whole page without a `dark:` variant per element.
+ */
+@media (prefers-color-scheme: dark) {
+  :root {
+    --color-canvas: #0b1020;
+    --color-surface: #121829;
+    --color-ink: #e6eaf2;
+    --color-muted: #a3aec2;
+    --color-line: #232c42;
+    --color-brand: #8ab0ff;
+    --color-brand-soft: #1b2540;
+  }
+
+  html {
+    color-scheme: dark;
+  }
+}

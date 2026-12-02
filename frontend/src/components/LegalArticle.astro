@@ -1,0 +1,55 @@
+---
+/**
+ * Renders one translated legal document (`legal.privacy` / `legal.terms`).
+ *
+ * The copy lives in `~/i18n/ui` so all three locales are typed against the `ja`
+ * key set; this component only owns the layout. `doc.updated` is the ISO date
+ * shared by every locale, rendered here with the visitor's locale conventions.
+ * Nothing is interactive, so the page stays fully prerendered (`output: "static"`).
+ */
+import { getUi, type LegalDocument, type Locale } from "~/i18n/ui";
+
+interface Props {
+  locale: Locale;
+  doc: LegalDocument;
+}
+
+const { locale, doc } = Astro.props;
+const strings = getUi(locale);
+
+const updatedAt = new Date(doc.updated);
+const updatedLabel = Number.isNaN(updatedAt.getTime())
+  ? doc.updated
+  : new Intl.DateTimeFormat(locale, {
+      year: "numeric",
+      month: "long",
+      day: "numeric",
+    }).format(updatedAt);
+---
+
+<article class="max-w-3xl">
+  <h1 class="text-3xl font-semibold tracking-tight">{doc.title}</h1>
+  <p class="mt-2 text-sm text-muted">
+    <span>{strings.legal.updatedLabel}</span>
+    <time class="ms-1" datetime={doc.updated}>{updatedLabel}</time>
+  </p>
+  <p class="mt-4 text-base text-muted">{doc.lead}</p>
+
+  {
+    doc.sections.map((section) => (
+      <section class="mt-8">
+        <h2 class="text-lg font-semibold">{section.heading}</h2>
+        {section.paragraphs.map((paragraph) => (
+          <p class="mt-2 text-sm leading-relaxed text-muted">{paragraph}</p>
+        ))}
+        {section.items && section.items.length > 0 && (
+          <ul class="mt-2 list-disc space-y-1 ps-5 text-sm text-muted">
+            {section.items.map((item) => (
+              <li>{item}</li>
+            ))}
+          </ul>
+        )}
+      </section>
+    ))
+  }
+</article>

@@ -1,10 +1,15 @@
 # Active Context — Passive Scan (PS)
 
-## 完了 (Step 4)
-ルール辞書 20/20 + `vendor_email_wrapper.yaml`（ja/en/zh-HK、T0 用 `t0_item_template`）· `app/rendering/{loader,renderer}.py`
-（SandboxedEnvironment、required_context_vars 欠落→`N/A`、T0 は technical_spec/verification_step 非表示、role 別メール）·
-`schemas/scan.py` に `Locale`/`RenderedItem`/`RenderedEmail`/`RenderedReport` と `ScanResult.locale|rendered`、`scan_result.schema.json` も同期 ·
-`worker.scan_job(..., locale)` が `rendered` を生成 · `GET /scans/{job_id}?locale=` は再レンダリングのみ（保存結果は不変）· pytest 111 passed。
-## 次（順）
-1) `app/checks/` 20 プラグイン → 2) スコア golden fixture → 3) T0 フロント → 4) デプロイ。
-決定: WARN かつ辞書が fail の項目は描画しない（`business_impact` が発火状態を決める）。
+## Done
+2-VM 構成を記録: Dev VM 8GB（VS Code Server + Cline、オフラインテスト）/ Prod VM `ps-prod-backend` 4GB 固定 RAM（Ubuntu 24.04 minimized、`redis`+`api`+`worker`+`cloudflared`、`origin/main` pull のみ）。backend は 4GB に収める前提で `backend/.env` は Prod VM 上でローカル管理。
+`backend/docker-compose.yml` に安定化設定（3 サービス `restart: unless-stopped`、mem_limit redis 192m / api 512m / worker 1536m、JSON ログ 10m×3）。`scripts/deploy-prod.sh` 新規（`.env` 存在チェックで中断 → `git pull --ff-only origin main` → `docker compose up --build -d` → health 200 待ち → `compose ps`）。
+
+## Verified 2026-12-02
+`docker compose config --quiet`（backend、隔離コピーで `.env` 非接触）OK → render は redis 192m / api 512m / worker 1536m、全サービス `json-file` 10m×3 + `restart: unless-stopped`。`bash -n scripts/deploy-prod.sh` OK。直近 frontend: `npm test` 4 passed / `npm run build` exit 0（2026-12-01）。
+
+## Next
+1) Prod VM で `backend/.env` を手動作成し `scripts/deploy-prod.sh` を 1 回実行（`chmod +x` は運用者側）、実測 RAM 収支を確認。
+2) Step 6 Cloudflare Tunnel E2E → その後コンテナ harden（non-root / read-only / ネットワーク既定変更）。
+3) Step 5 残: AVX2 ホストで `wrangler pages dev dist` の実スキャン E2E、仕様差分（`turnstile_token` 名、poll 2s/90s、段階ステップ UI、T1 ロックプレビュー）。
+4) 準拠法・管轄・連絡先は事業実態に合わせて要確認。`@astrojs/cloudflare` は未使用依存。
+

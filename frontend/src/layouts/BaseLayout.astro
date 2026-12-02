@@ -1,0 +1,191 @@
+---
+/**
+ * Static document shell shared by every T0 page.
+ *
+ * Routing contract (see `~/i18n/ui`): each page exists once per locale under a
+ * path prefix — `/`, `/en/`, `/zh-HK/` — so this layout only needs a
+ * locale-neutral `path` to build the canonical URL, the hreflang alternates and
+ * the language switcher. Nothing here runs on the Workers runtime: the whole
+ * site is prerendered and `/api/*` is served by `functions/`.
+ */
+import "~/styles/global.css";
+import {
+  DEFAULT_LOCALE,
+  LOCALES,
+  LOCALE_LABELS,
+  OG_LOCALES,
+  getUi,
+  localePath,
+  type Locale,
+} from "~/i18n/ui";
+
+interface Props {
+  /** Page locale, usually `resolveLocale(Astro.params.locale)`. */
+  locale?: Locale;
+  /** Page title; the layout appends `| Passive Scan`. */
+  title: string;
+  /** Meta description; falls back to the site-level description. */
+  description?: string;
+  /** Locale-neutral route (`"/"`, `"/privacy"`) used for every link. */
+  path?: string;
+  /** Keep utility pages (e.g. previews) out of search results. */
+  noindex?: boolean;
+}
+
+const {
+  locale = DEFAULT_LOCALE,
+  title,
+  description,
+  path = "/",
+  noindex = false,
+} = Astro.props;
+
+const strings = getUi(locale);
+const pageTitle = `${title} | ${strings.site.name}`;
+const metaDescription = description ?? strings.site.description;
+const siteUrl = new URL(
+  import.meta.env.PUBLIC_SITE_URL || Astro.site?.toString() || "https://passive-scan.pages.dev",
+);
+const buildYear = new Date().getFullYear();
+const canonicalHref = new URL(localePath(path, locale), siteUrl).href;
+
+const navItems = [
+  { path: "/", label: strings.nav.home },
+  { path: "/privacy", label: strings.nav.privacy },
+  { path: "/terms", label: strings.nav.terms },
+];
+
+const alternates = LOCALES.map((tag) => ({
+  tag,
+  label: LOCALE_LABELS[tag],
+  href: new URL(localePath(path, tag), siteUrl).href,
+}));
+
+// Inline SVG favicon: no extra binary asset, no 404 on first paint.
+const FAVICON =
+  "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath fill='%231c4ed8' d='M16 2 4 7v9c0 7 5 12 12 14 7-2 12-7 12-14V7Z'/%3E%3Cpath fill='%23fff' d='m9 16 3 3 7-7 2 2-9 9-5-5Z'/%3E%3C/svg%3E";
+
+const linkClass = "rounded-sm text-muted transition-colors hover:text-brand";
+---
+
+<!doctype html>
+<html lang={locale} dir="ltr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <title>{pageTitle}</title>
+    <meta name="description" content={metaDescription} />
+    <link rel="canonical" href={canonicalHref} />
+    <meta name="robots" content={noindex ? "noindex, nofollow" : "index, follow"} />
+
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content={strings.site.name} />
+    <meta property="og:title" content={pageTitle} />
+    <meta property="og:description" content={metaDescription} />
+    <meta property="og:url" content={canonicalHref} />
+    <meta property="og:locale" content={OG_LOCALES[locale]} />
+    {
+      LOCALES.filter((tag) => tag !== locale).map((tag) => (
+        <meta property="og:locale:alternate" content={OG_LOCALES[tag]} />
+      ))
+    }
+    <meta name="twitter:card" content="summary" />
+
+    <link rel="icon" href={FAVICON} />
+    <link
+      rel="alternate"
+      hreflang="x-default"
+      href={new URL(localePath(path, DEFAULT_LOCALE), siteUrl).href}
+    />
+    {
+      alternates.map((alternate) => (
+        <link rel="alternate" hreflang={alternate.tag} href={alternate.href} />
+      ))
+    }
+
+    <slot name="head" />
+  </head>
+
+  <body class="flex min-h-dvh flex-col bg-canvas text-ink">
+    <a
+      class="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-50 focus:rounded-md focus:bg-surface focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:text-ink focus:shadow-lg"
+      href="#main">{strings.nav.skipToContent}</a>
+
+    <header class="border-b border-line bg-surface">
+      <div
+        class="mx-auto flex w-full max-w-5xl flex-wrap items-center gap-x-6 gap-y-2 px-4 py-4"
+      >
+        <a
+          class="flex items-center gap-2 text-base font-semibold tracking-tight text-ink hover:text-brand"
+          href={localePath("/", locale)}
+        >
+          <span class="inline-block size-2.5 rounded-full bg-brand" aria-hidden="true"></span>
+          {strings.site.name}
+        </a>
+
+        <nav aria-label={strings.nav.label}>
+          <ul class="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
+            {
+              navItems.map((item) => (
+                <li>
+                  <a
+                    class={linkClass}
+                    href={localePath(item.path, locale)}
+                    aria-current={item.path === path ? "page" : undefined}
+                  >
+                    {item.label}
+                  </a>
+                </li>
+              ))
+            }
+          </ul>
+        </nav>
+
+        <nav class="ms-auto" aria-label={strings.nav.language}>
+          <ul class="flex flex-wrap items-center gap-x-3 text-sm">
+            {
+              alternates.map((alternate) => (
+                <li>
+                  <a
+                    class={alternate.tag === locale ? "font-semibold text-ink" : linkClass}
+                    href={alternate.href}
+                    hreflang={alternate.tag}
+                    lang={alternate.tag}
+                    aria-current={alternate.tag === locale ? "true" : undefined}
+                    title={strings.nav.switchTo(alternate.label)}
+                  >
+                    {alternate.label}
+                  </a>
+                </li>
+              ))
+            }
+          </ul>
+        </nav>
+      </div>
+    </header>
+
+    <main id="main" class="mx-auto w-full max-w-5xl flex-1 px-4 py-10">
+      <slot />
+    </main>
+
+    <footer class="border-t border-line bg-surface">
+      <div class="mx-auto flex w-full max-w-5xl flex-col gap-2 px-4 py-8 text-sm text-muted">
+        <p class="font-medium text-ink">{strings.site.tierNote}</p>
+        <p>{strings.footer.scanNote}</p>
+        <p>{strings.footer.disclaimer}</p>
+        <nav aria-label={strings.footer.legalLabel}>
+          <ul class="flex flex-wrap gap-x-4 gap-y-1">
+            <li>
+              <a class={linkClass} href={localePath("/privacy", locale)}>{strings.nav.privacy}</a>
+            </li>
+            <li>
+              <a class={linkClass} href={localePath("/terms", locale)}>{strings.nav.terms}</a>
+            </li>
+          </ul>
+        </nav>
+        <p>{strings.footer.copyright(buildYear)}</p>
+      </div>
+    </footer>
+  </body>
+</html>

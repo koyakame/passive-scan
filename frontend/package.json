@@ -1,0 +1,35 @@
+{
+  "name": "passive-scan-frontend",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Passive Scan T0 quick-scan frontend (Astro + Tailwind on Cloudflare Pages, BFF in Pages Functions)",
+  "engines": {
+    "node": ">=22.23.4"
+  },
+  "scripts": {
+    "predev": "node scripts/ensure-portable-compiler.mjs",
+    "dev": "astro dev",
+    "prebuild": "node scripts/ensure-portable-compiler.mjs",
+    "build": "astro build",
+    "preview": "astro preview",
+    "check": "astro check",
+    "test": "vitest run",
+    "deploy": "astro build && wrangler pages deploy dist",
+    "cf:dev": "astro build && wrangler pages dev dist"
+  },
+  "dependencies": {
+    "@astrojs/cloudflare": "^14.4.9",
+    "@astrojs/tailwind": "^6.0.2",
+    "astro": "^7.4.13"
+  },
+  "devDependencies": {
+    "@astrojs/check": "^0.9.12",
+    "autoprefixer": "^10.4.20",
+    "postcss": "^8.4.49",
+    "tailwindcss": "^3.4.17",
+    "typescript": "^6.0.0",
+    "vitest": "^5.1.2",
+    "wrangler": "^4.169.1"
+  }
+}

@@ -1,0 +1,314 @@
+---
+/**
+ * Entry form and client orchestrator for the free T0 scan.
+ *
+ * Everything stateful about a scan lives in this island:
+ * - `/api/config` once per page: Turnstile site key, bypass flag, poll hints.
+ * - Turnstile lifecycle (`render=explicit`, single-use token, reset per attempt).
+ * - Local pre-validation with `normalizeDomainInput`, so a typo never spends a
+ *   token (the BFF still validates — this is only the fast path).
+ * - The whole `queued -> completed` run via `runScan`, forwarding progress,
+ *   result and failure to the sibling islands through `~/lib/scan-events`.
+ */
+import { getUi, type Locale } from "~/i18n/ui";
+
+interface Props {
+  locale: Locale;
+}
+
+const { locale } = Astro.props;
+const strings = getUi(locale);
+const inputClass =
+  "mt-2 block w-full rounded-md border border-line bg-surface px-3 py-2 text-base text-ink placeholder:text-muted";
+const buttonClass =
+  "mt-5 inline-flex items-center rounded-md bg-brand px-5 py-2.5 text-sm font-semibold text-surface hover:opacity-90 disabled:opacity-60";
+---
+
+<form class="mt-8 rounded-xl border border-line bg-surface p-6" data-scan-form data-locale={locale} novalidate>
+  <fieldset class="min-w-0">
+    <legend class="px-1 text-lg font-semibold">{strings.form.legend}</legend>
+
+    <div class="mt-4">
+      <label class="block text-sm font-medium" for="scan-domain">{strings.form.domainLabel}</label>
+      <input
+        id="scan-domain"
+        name="domain"
+        type="text"
+        class={inputClass}
+        placeholder={strings.form.domainPlaceholder}
+        inputmode="url"
+        autocomplete="off"
+        autocapitalize="none"
+        spellcheck="false"
+        maxlength="253"
+        aria-describedby="scan-domain-hint scan-domain-error"
+        data-role="domain"
+        required
+      />
+      <p id="scan-domain-hint" class="mt-2 text-sm text-muted">{strings.form.domainHint}</p>
+      <p
+        id="scan-domain-error"
+        class="mt-2 text-sm font-medium text-ink"
+        role="alert"
+        data-role="domain-error"
+        hidden>
+      </p>
+    </div>
+
+    <div class="mt-5 text-sm">
+      <p class="font-medium">{strings.form.turnstileLabel}</p>
+      <p class="mt-1 text-muted" data-role="turnstile-loading">{strings.form.turnstileLoading}</p>
+      <p class="mt-1 text-muted" data-role="turnstile-bypass" hidden>
+        {strings.form.turnstileBypassNote}
+      </p>
+      <p class="mt-1 font-medium text-ink" role="alert" data-role="turnstile-error" hidden>
+        {strings.form.turnstileError}
+      </p>
+      <div class="mt-2" data-role="turnstile-widget"></div>
+      <p class="mt-2 text-muted">{strings.form.turnstileNote}</p>
+    </div>
+
+    <p class="mt-5 text-sm font-medium text-ink" role="alert" data-role="form-error" hidden></p>
+
+    <button type="submit" class={buttonClass} data-role="submit">{strings.form.submit}</button>
+  </fieldset>
+</form>
+
+<script>
+  import { errorMessage, getUi, resolveLocale } from "~/i18n/ui";
+  import {
+    dispatchScanEvent,
+    onScanEvent,
+    SCAN_ERROR_EVENT,
+    SCAN_RESULT_EVENT,
+    SCAN_RETRY_EVENT,
+    SCAN_START_EVENT,
+    SCAN_UPDATE_EVENT,
+  } from "~/lib/scan-events";
+  import {
+    errorCodeOf,
+    fetchConfig,
+    normalizeDomainInput,
+    runScan,
+    ScanTimeoutError,
+    type PublicConfig,
+  } from "~/lib/scan-client";
+
+  /** `render=explicit` keeps the widget out of the initial HTML parse. */
+  const TURNSTILE_SCRIPT_URL =
+    "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
+
+  /** Mirrors `functions/_shared.ts`, for the (rare) case `/api/config` fails. */
+  const DEFAULT_CACHE_TTL_SECONDS = 86_400;
+
+  interface TurnstileOptions {
+    sitekey: string;
+    theme?: "auto" | "light" | "dark";
+    callback?: (token: string) => void;
+    "expired-callback"?: () => void;
+    "error-callback"?: () => void;
+  }
+
+  interface TurnstileApi {
+    render(target: HTMLElement, options: TurnstileOptions): string;
+    reset(widgetId?: string): void;
+  }
+
+  declare global {
+    interface Window {
+      turnstile?: TurnstileApi;
+    }
+  }
+
+  let turnstileScript: Promise<void> | null = null;
+
+  function loadTurnstile(): Promise<void> {
+    if (window.turnstile) return Promise.resolve();
+    turnstileScript ??= new Promise<void>((resolve, reject) => {
+      const script = document.createElement("script");
+      script.src = TURNSTILE_SCRIPT_URL;
+      script.async = true;
+      script.addEventListener("load", () => resolve(), { once: true });
+      script.addEventListener(
+        "error",
+        () => reject(new Error("the Turnstile script could not be loaded")),
+        { once: true },
+      );
+      document.head.append(script);
+    });
+    return turnstileScript;
+  }
+
+  function requireField<T extends Element>(root: ParentNode, selector: string): T {
+    const node = root.querySelector<T>(selector);
+    if (!node) throw new Error(`the scan form is missing ${selector}`);
+    return node;
+  }
+
+  const form = document.querySelector<HTMLFormElement>("[data-scan-form]");
+  if (form) main(form);
+
+  function main(form: HTMLFormElement): void {
+    const locale = resolveLocale(form.dataset.locale);
+    const strings = getUi(locale);
+    const input = requireField<HTMLInputElement>(form, '[data-role="domain"]');
+    const submitButton = requireField<HTMLButtonElement>(form, '[data-role="submit"]');
+    const domainError = requireField<HTMLElement>(form, '[data-role="domain-error"]');
+    const formError = requireField<HTMLElement>(form, '[data-role="form-error"]');
+    const turnstileWidget = requireField<HTMLElement>(form, '[data-role="turnstile-widget"]');
+    const turnstileLoading = requireField<HTMLElement>(form, '[data-role="turnstile-loading"]');
+    const turnstileBypass = requireField<HTMLElement>(form, '[data-role="turnstile-bypass"]');
+    const turnstileError = requireField<HTMLElement>(form, '[data-role="turnstile-error"]');
+
+    let config: PublicConfig | null = null;
+    let widgetId: string | null = null;
+    let token: string | null = null;
+    let busy = false;
+    let controller: AbortController | null = null;
+
+    const setDomainError = (message: string | null): void => {
+      if (message === null) input.removeAttribute("aria-invalid");
+      else input.setAttribute("aria-invalid", "true");
+      domainError.textContent = message ?? "";
+      domainError.hidden = message === null;
+    };
+
+    const setFormError = (message: string | null): void => {
+      formError.textContent = message ?? "";
+      formError.hidden = message === null;
+    };
+
+    const setBusy = (value: boolean): void => {
+      busy = value;
+      input.disabled = value;
+      submitButton.disabled = value;
+      submitButton.textContent = value ? strings.form.submitting : strings.form.submit;
+      form.setAttribute("aria-busy", value ? "true" : "false");
+    };
+
+    const resetTurnstile = (): void => {
+      token = null;
+      turnstileError.hidden = true;
+      if (widgetId && window.turnstile) window.turnstile.reset(widgetId);
+    };
+
+    const mountTurnstile = async (value: PublicConfig): Promise<void> => {
+      if (value.turnstile.bypass || !value.turnstile.required) {
+        turnstileLoading.hidden = true;
+        turnstileBypass.hidden = false;
+        return;
+      }
+      if (!value.turnstile.site_key) {
+        turnstileLoading.hidden = true;
+        turnstileError.hidden = false;
+        return;
+      }
+      try {
+        await loadTurnstile();
+        const api = window.turnstile;
+        if (!api) throw new Error("Turnstile is unavailable");
+        widgetId = api.render(turnstileWidget, {
+          sitekey: value.turnstile.site_key,
+          theme: "auto",
+          callback: (issued) => {
+            token = issued;
+            turnstileError.hidden = true;
+          },
+          "expired-callback": () => {
+            token = null;
+          },
+          "error-callback": () => {
+            token = null;
+            turnstileError.hidden = false;
+          },
+        });
+        turnstileLoading.hidden = true;
+      } catch {
+        turnstileLoading.hidden = true;
+        turnstileError.hidden = false;
+      }
+    };
+
+    const submit = async (domain: string): Promise<void> => {
+      setBusy(true);
+      controller?.abort();
+      controller = new AbortController();
+      dispatchScanEvent(SCAN_START_EVENT, { domain });
+      try {
+        const response = await runScan({
+          domain,
+          locale,
+          turnstileToken: config?.turnstile.required && !config.turnstile.bypass ? token : null,
+          intervalMs: config?.scan.poll_interval_ms,
+          timeoutMs: config?.scan.poll_timeout_ms,
+          signal: controller.signal,
+          onUpdate: (update) => dispatchScanEvent(SCAN_UPDATE_EVENT, { response: update }),
+        });
+        if (response.status === "completed" && response.result) {
+          dispatchScanEvent(SCAN_RESULT_EVENT, {
+            response,
+            cacheTtlSeconds: config?.scan.cache_ttl_seconds ?? DEFAULT_CACHE_TTL_SECONDS,
+          });
+          return;
+        }
+        // `failed` (infrastructure), or `completed` without a document.
+        dispatchScanEvent(SCAN_ERROR_EVENT, { code: response.error_code, retryable: false });
+        setFormError(errorMessage(locale, response.error_code));
+      } catch (error) {
+        if (error instanceof ScanTimeoutError) {
+          // The progress panel owns the timeout copy and the retry button.
+          dispatchScanEvent(SCAN_ERROR_EVENT, { code: null, retryable: true });
+          return;
+        }
+        if (error instanceof DOMException && error.name === "AbortError") return;
+        const code = errorCodeOf(error);
+        dispatchScanEvent(SCAN_ERROR_EVENT, { code, retryable: false });
+        setFormError(errorMessage(locale, code));
+      } finally {
+        setBusy(false);
+        resetTurnstile();
+      }
+    };
+
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      if (busy) return;
+      setFormError(null);
+      const domain = normalizeDomainInput(input.value);
+      if (!domain) {
+        setDomainError(
+          input.value.trim()
+            ? strings.validation.domainInvalid
+            : strings.validation.domainRequired,
+        );
+        input.focus();
+        return;
+      }
+      setDomainError(null);
+      if (config?.turnstile.required && !config.turnstile.bypass && !token) {
+        turnstileError.hidden = false;
+        return;
+      }
+      void submit(domain);
+    });
+
+    input.addEventListener("input", () => {
+      if (!domainError.hidden) setDomainError(null);
+    });
+
+    // `ScanProgress` owns the retry button; resubmitting re-runs the same input.
+    onScanEvent(SCAN_RETRY_EVENT, () => {
+      if (!busy) form.requestSubmit();
+    });
+
+    void (async () => {
+      try {
+        config = await fetchConfig();
+        await mountTurnstile(config);
+      } catch {
+        turnstileLoading.hidden = true;
+        turnstileError.hidden = false;
+      }
+    })();
+  }
+</script>

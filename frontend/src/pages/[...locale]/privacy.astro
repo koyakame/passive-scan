@@ -1,0 +1,26 @@
+---
+/**
+ * Privacy policy for all three locales (`/privacy/`, `/en/privacy/`,
+ * `/zh-HK/privacy/`). Copy: `ui.legal.privacy`; layout: `LegalArticle.astro`.
+ */
+import BaseLayout from "~/layouts/BaseLayout.astro";
+import LegalArticle from "~/components/LegalArticle.astro";
+import { DEFAULT_LOCALE, LOCALES, getUi, resolveLocale } from "~/i18n/ui";
+
+export function getStaticPaths() {
+  return [
+    { params: { locale: undefined } },
+    ...LOCALES.filter((locale) => locale !== DEFAULT_LOCALE).map((locale) => ({
+      params: { locale },
+    })),
+  ];
+}
+
+const locale = resolveLocale(Astro.params.locale);
+const strings = getUi(locale);
+const doc = strings.legal.privacy;
+---
+
+<BaseLayout locale={locale} title={doc.title} description={doc.description} path="/privacy">
+  <LegalArticle locale={locale} doc={doc} />
+</BaseLayout>

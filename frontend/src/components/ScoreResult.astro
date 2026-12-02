@@ -1,0 +1,283 @@
+---
+/**
+ * Result panel for one T0 scan document.
+ *
+ * Static shell only: the score card, the top-3 issue cards and the 20-row table
+ * are filled from the `SCAN_RESULT_EVENT` payload (`~/lib/scan-events`).
+ * Per-check remediation copy, role labels and cap explanations come from
+ * `result.rendered` — which the origin renders from the trilingual YAML rule
+ * dictionary — and never from `~/i18n/ui`, so the dictionary stays the single
+ * source of truth (architecture §8.2). `~/i18n/ui` only supplies vocabulary the
+ * origin does not own: `PASS` / `NA` labels, grade meanings, headings.
+ */
+import { getUi, type Locale } from "~/i18n/ui";
+
+interface Props {
+  locale: Locale;
+}
+
+const { locale } = Astro.props;
+const strings = getUi(locale);
+const categories = [
+  { key: "mail", label: strings.result.categories.mail },
+  { key: "web", label: strings.result.categories.web },
+  { key: "domain", label: strings.result.categories.domain },
+] as const;
+---
+
+<section
+  class="mt-8"
+  data-scan-result
+  data-locale={locale}
+  aria-labelledby="scan-result-heading"
+  hidden
+>
+  <header>
+    <h2 id="scan-result-heading" class="text-xl font-semibold" data-role="heading"></h2>
+    <p class="mt-1 text-sm text-muted">
+      <span>{strings.result.scannedAtLabel}</span>
+      <time class="ms-1" data-role="scanned-at"></time>
+    </p>
+    <p class="mt-1 text-sm text-muted" data-role="cached" hidden></p>
+  </header>
+
+  <div class="mt-5 grid gap-4 md:grid-cols-3">
+    <div class="rounded-xl border border-line bg-surface p-5">
+      <p class="text-sm text-muted">{strings.result.scoreLabel}</p>
+      <p class="mt-1 text-4xl font-semibold tabular-nums" data-role="final-score"></p>
+      <p class="mt-4 text-sm text-muted">{strings.result.gradeLabel}</p>
+      <p class="mt-1 flex items-center gap-2">
+        <span
+          class="inline-flex size-9 shrink-0 items-center justify-center rounded-full bg-brand-soft text-base font-semibold text-brand"
+          data-role="grade"></span>
+        <span class="text-sm text-muted" data-role="grade-meaning"></span>
+      </p>
+    </div>
+
+    <div class="rounded-xl border border-line bg-surface p-5 md:col-span-2">
+      <dl class="grid gap-2 text-sm sm:grid-cols-3">
+        {
+          categories.map((category) => (
+            <div>
+              <dt class="text-muted">{category.label}</dt>
+              <dd class="mt-1 font-medium tabular-nums" data-role={`category-${category.key}`} />
+            </div>
+          ))
+        }
+      </dl>
+      <div class="mt-4 border-t border-line pt-4 text-sm" data-role="cap-block" hidden>
+        <p>
+          <span class="text-muted">{strings.result.rawScoreLabel}</span>
+          <span class="ms-1 font-medium tabular-nums" data-role="raw-score"></span>
+        </p>
+        <p class="mt-2 text-muted">{strings.result.cappedNote}</p>
+        <ul class="mt-2 list-disc space-y-1 ps-5 text-muted" data-role="cap-reasons"></ul>
+      </div>
+    </div>
+  </div>
+
+  <section class="mt-8" aria-labelledby="scan-issues-heading">
+    <h3 id="scan-issues-heading" class="text-lg font-semibold">{strings.result.issuesHeading}</h3>
+    <p class="mt-1 text-sm text-muted">{strings.result.issuesHint}</p>
+    <p class="mt-3 text-sm text-muted" data-role="issues-empty" hidden>
+      {strings.result.issuesEmpty}
+    </p>
+    <ol class="mt-4 grid gap-3" data-role="issues"></ol>
+    <p class="mt-3 text-sm text-muted" data-role="effort" hidden></p>
+  </section>
+
+  <section class="mt-8" aria-labelledby="scan-checks-heading">
+    <h3 id="scan-checks-heading" class="text-lg font-semibold">{strings.result.checksHeading}</h3>
+    <div class="mt-3 overflow-x-auto rounded-xl border border-line bg-surface">
+      <table class="w-full text-left text-sm">
+        <thead class="border-b border-line text-muted">
+          <tr>
+            <th scope="col" class="px-4 py-2 font-medium">{strings.result.columns.check}</th>
+            <th scope="col" class="px-4 py-2 font-medium">{strings.result.columns.status}</th>
+            <th scope="col" class="px-4 py-2 text-right font-medium">{strings.result.columns.points}</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-line" data-role="checks"></tbody>
+      </table>
+    </div>
+    <p class="mt-3 text-sm text-muted">{strings.result.maskedNote}</p>
+  </section>
+
+  <p class="mt-6 rounded-xl border border-line bg-brand-soft p-4 text-sm text-ink">
+    {strings.result.upgradeNote}
+  </p>
+</section>
+
+<script>
+  import { getUi, resolveLocale } from "~/i18n/ui";
+  import {
+    onScanEvent,
+    SCAN_RESULT_EVENT,
+    SCAN_START_EVENT,
+    type ScanResultDetail,
+  } from "~/lib/scan-events";
+  import type { Category, CheckStatus, RenderedItem } from "~/lib/scan-client";
+
+  const STATUS_CLASS: Readonly<Record<CheckStatus, string>> = {
+    PASS: "border-line bg-canvas text-muted",
+    WARN: "border-brand bg-brand-soft text-brand",
+    FAIL: "border-ink bg-ink text-canvas",
+    NA: "border-line text-muted",
+  };
+
+  function make<K extends keyof HTMLElementTagNameMap>(
+    tag: K,
+    className?: string,
+    text?: string,
+  ): HTMLElementTagNameMap[K] {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined) node.textContent = text;
+    return node;
+  }
+
+  function requireEl<T extends Element>(root: ParentNode, selector: string): T {
+    const node = root.querySelector<T>(selector);
+    if (!node) throw new Error(`the scan result panel is missing ${selector}`);
+    return node;
+  }
+
+  /** `scanned_at` is ISO 8601; an unparsable value is shown verbatim. */
+  function formatTimestamp(value: string, locale: string): string {
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return value;
+    try {
+      return new Intl.DateTimeFormat(locale, {
+        dateStyle: "medium",
+        timeStyle: "short",
+      }).format(date);
+    } catch {
+      return value;
+    }
+  }
+
+  const panel = document.querySelector<HTMLElement>("[data-scan-result]");
+  if (panel) setup(panel);
+
+  function setup(root: HTMLElement): void {
+    const locale = resolveLocale(root.dataset.locale);
+    const strings = getUi(locale);
+    const heading = requireEl<HTMLElement>(root, '[data-role="heading"]');
+    const scannedAt = requireEl<HTMLTimeElement>(root, '[data-role="scanned-at"]');
+    const cachedLine = requireEl<HTMLElement>(root, '[data-role="cached"]');
+    const finalScore = requireEl<HTMLElement>(root, '[data-role="final-score"]');
+    const grade = requireEl<HTMLElement>(root, '[data-role="grade"]');
+    const gradeMeaning = requireEl<HTMLElement>(root, '[data-role="grade-meaning"]');
+    const capBlock = requireEl<HTMLElement>(root, '[data-role="cap-block"]');
+    const rawScore = requireEl<HTMLElement>(root, '[data-role="raw-score"]');
+    const capReasons = requireEl<HTMLElement>(root, '[data-role="cap-reasons"]');
+    const issuesList = requireEl<HTMLElement>(root, '[data-role="issues"]');
+    const issuesEmpty = requireEl<HTMLElement>(root, '[data-role="issues-empty"]');
+    const effortNote = requireEl<HTMLElement>(root, '[data-role="effort"]');
+    const checksBody = requireEl<HTMLElement>(root, '[data-role="checks"]');
+    const categoryCells: Readonly<Record<Category, HTMLElement | null>> = {
+      mail: root.querySelector<HTMLElement>('[data-role="category-mail"]'),
+      web: root.querySelector<HTMLElement>('[data-role="category-web"]'),
+      domain: root.querySelector<HTMLElement>('[data-role="category-domain"]'),
+    };
+
+    const badge = (status: CheckStatus): HTMLElement =>
+      make(
+        "span",
+        `inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium ${STATUS_CLASS[status]}`,
+        strings.status[status],
+      );
+
+    onScanEvent(SCAN_START_EVENT, () => {
+      root.hidden = true;
+    });
+
+    onScanEvent(SCAN_RESULT_EVENT, (detail: ScanResultDetail) => {
+      const result = detail.response.result;
+      if (!result) {
+        root.hidden = true;
+        return;
+      }
+      const summary = result.summary;
+      // Origin-rendered copy keyed by check id; never duplicated in `~/i18n/ui`.
+      const items = new Map<string, RenderedItem>(
+        (result.rendered?.items ?? []).map((item) => [item.check_id, item]),
+      );
+
+      heading.textContent = strings.result.heading(result.domain);
+      scannedAt.dateTime = result.scanned_at;
+      scannedAt.textContent = formatTimestamp(result.scanned_at, locale);
+
+      cachedLine.hidden = !detail.response.cached;
+      if (detail.response.cached) {
+        const hours = Math.max(1, Math.round(detail.cacheTtlSeconds / 3_600));
+        cachedLine.textContent = strings.result.cachedNote(hours);
+      }
+
+      finalScore.textContent = String(summary.final_score);
+      grade.textContent = summary.grade;
+      gradeMeaning.textContent = strings.grade[summary.grade];
+
+      for (const category of ["mail", "web", "domain"] as const) {
+        const cell = categoryCells[category];
+        const score = summary.category_scores[category];
+        if (cell) {
+          cell.textContent = score
+            ? strings.result.categoryPoints(score.earned, score.max)
+            : strings.status.NA;
+        }
+      }
+
+      const explanations = result.rendered?.cap_explanations ?? [];
+      const capped =
+        summary.applied_caps.length > 0 || summary.final_score < summary.raw_score;
+      capBlock.hidden = !capped;
+      rawScore.textContent = String(summary.raw_score);
+      capReasons.replaceChildren(...explanations.map((text) => make("li", undefined, text)));
+      capReasons.hidden = explanations.length === 0;
+
+      issuesList.replaceChildren();
+      issuesEmpty.hidden = summary.top_critical_issues.length > 0;
+      for (const issue of summary.top_critical_issues) {
+        const item = items.get(issue.check_id);
+        const card = make("li", "rounded-xl border border-line bg-surface p-4");
+        const top = make("div", "flex flex-wrap items-start justify-between gap-2");
+        top.append(make("h4", "text-base font-semibold", item?.title ?? issue.check_id));
+        top.append(badge(item?.status ?? "FAIL"));
+        card.append(top);
+        if (item?.description) card.append(make("p", "mt-2 text-sm", item.description));
+        if (item?.impact_explanation) {
+          card.append(make("p", "mt-2 text-sm text-muted", item.impact_explanation));
+        }
+        if (item?.action_summary) card.append(make("p", "mt-3 text-sm", item.action_summary));
+        if (item?.role_label) card.append(make("p", "mt-3 text-xs text-muted", item.role_label));
+        issuesList.append(card);
+      }
+
+      const effort = result.rendered?.total_effort_minutes ?? 0;
+      effortNote.hidden = effort <= 0;
+      if (effort > 0) effortNote.textContent = strings.result.effortNote(effort);
+
+      checksBody.replaceChildren();
+      for (const check of result.checks) {
+        const item = items.get(check.id);
+        const row = make("tr");
+        row.append(make("td", "align-top px-4 py-2", item?.title ?? check.id));
+        const statusCell = make("td", "align-top px-4 py-2");
+        statusCell.append(badge(check.status));
+        row.append(statusCell);
+        // `categoryPoints` is the shared `earned / max` formatter, per check too.
+        row.append(
+          make(
+            "td",
+            "whitespace-nowrap px-4 py-2 text-right align-top tabular-nums",
+            strings.result.categoryPoints(check.points_earned, check.points_max),
+          ),
+        );
+        checksBody.append(row);
+      }
+
+      root.hidden = false;
+    });
+  }
+</script>

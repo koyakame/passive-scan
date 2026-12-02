@@ -1,0 +1,24 @@
+# ---------------------------------------------------------------------------
+# Cloudflare Pages project (frontend only).
+# Secrets are NEVER declared here: BACKEND_ORIGIN, INTERNAL_API_SECRET and
+# TURNSTILE_SECRET_KEY are set with `wrangler pages secret put <NAME>` for
+# production and via `.dev.vars` (copy of `.dev.vars.example`) for local dev.
+# ---------------------------------------------------------------------------
+name = "passive-scan"
+pages_build_output_dir = "dist"
+compatibility_date = "2026-11-01"
+
+# Non-secret runtime configuration read by Pages Functions (functions/api/*).
+[vars]
+# Local development flips this to "true" in `.dev.vars` to skip the Turnstile
+# handshake while running `wrangler pages dev dist`.
+TURNSTILE_BYPASS = "false"
+# Public site origin (no secret): used for metadata/canonical links only.
+SITE_URL = "https://passive-scan.pages.dev"
+
+# 24h T0 result cache — key `scan:t0:<domain>:<locale>`, TTL 86400 written once
+# per completed job (KV free tier allows 1k writes/day).
+[[kv_namespaces]]
+binding = "SCAN_CACHE"
+id = "<REPLACE_WITH_KV_NAMESPACE_ID>"
+preview_id = "<REPLACE_WITH_KV_PREVIEW_ID>"

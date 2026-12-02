@@ -1,0 +1,26 @@
+---
+/**
+ * Terms of service for all three locales (`/terms/`, `/en/terms/`,
+ * `/zh-HK/terms/`). Copy: `ui.legal.terms`; layout: `LegalArticle.astro`.
+ */
+import BaseLayout from "~/layouts/BaseLayout.astro";
+import LegalArticle from "~/components/LegalArticle.astro";
+import { DEFAULT_LOCALE, LOCALES, getUi, resolveLocale } from "~/i18n/ui";
+
+export function getStaticPaths() {
+  return [
+    { params: { locale: undefined } },
+    ...LOCALES.filter((locale) => locale !== DEFAULT_LOCALE).map((locale) => ({
+      params: { locale },
+    })),
+  ];
+}
+
+const locale = resolveLocale(Astro.params.locale);
+const strings = getUi(locale);
+const doc = strings.legal.terms;
+---
+
+<BaseLayout locale={locale} title={doc.title} description={doc.description} path="/terms">
+  <LegalArticle locale={locale} doc={doc} />
+</BaseLayout>

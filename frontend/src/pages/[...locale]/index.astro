@@ -1,0 +1,59 @@
+---
+/**
+ * Landing page (free T0 quick scan) for all three locales.
+ *
+ * `[...locale]` with `locale: undefined` emits the unprefixed ja route (`/`),
+ * while `en` / `zh-HK` emit `/en/` and `/zh-HK/`: one source file, three
+ * prerendered pages, no client-side locale switching (`output: "static"`).
+ * The panels below are independent islands that talk over `~/lib/scan-events`.
+ */
+import BaseLayout from "~/layouts/BaseLayout.astro";
+import ScanForm from "~/components/ScanForm.astro";
+import ScanProgress from "~/components/ScanProgress.astro";
+import ScoreResult from "~/components/ScoreResult.astro";
+import { DEFAULT_LOCALE, LOCALES, getUi, resolveLocale } from "~/i18n/ui";
+
+export function getStaticPaths() {
+  return [
+    { params: { locale: undefined } },
+    ...LOCALES.filter((locale) => locale !== DEFAULT_LOCALE).map((locale) => ({
+      params: { locale },
+    })),
+  ];
+}
+
+const locale = resolveLocale(Astro.params.locale);
+const strings = getUi(locale);
+---
+
+<BaseLayout
+  locale={locale}
+  title={strings.home.title}
+  description={strings.home.description}
+  path="/"
+>
+  <section aria-labelledby="hero-heading">
+    <p class="text-sm font-medium text-brand">{strings.site.tagline}</p>
+    <h1 id="hero-heading" class="mt-2 text-3xl font-semibold tracking-tight sm:text-4xl">
+      {strings.home.heroHeading}
+    </h1>
+    <p class="mt-3 max-w-2xl text-base text-muted">{strings.home.heroLead}</p>
+    <ul class="mt-5 grid gap-2 text-sm text-muted sm:grid-cols-2">
+      {
+        strings.home.facts.map((fact) => (
+          <li class="flex gap-2">
+            <span aria-hidden="true" class="text-brand">
+              ✓
+            </span>
+            {fact}
+          </li>
+        ))
+      }
+    </ul>
+    <p class="mt-4 text-sm text-muted">{strings.home.privacyNote}</p>
+  </section>
+
+  <ScanForm locale={locale} />
+  <ScanProgress locale={locale} />
+  <ScoreResult locale={locale} />
+</BaseLayout>

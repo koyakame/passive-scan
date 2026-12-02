@@ -1,12 +1,24 @@
 # Passive Scan (PS) origin stack: Redis + FastAPI API + ARQ worker.
-# Secrets are never baked in: they come from backend/.env (git-ignored) or from
-# the platform secret store. The API port is published on loopback only; the
-# Cloudflare Tunnel remains the single entry point.
+# Runs on the Prod VM (`ps-prod-backend`): 4 GB fixed RAM, 32 GB disk. The memory
+# ceilings below are part of that budget — redis 192m + api 512m + worker 1536m
+# (~2.2 GB) leaves headroom for the kernel, the Docker daemon and cloudflared.
+# Secrets are never baked in: they come from backend/.env (git-ignored, created and
+# owned locally on the Prod VM) or from the platform secret store. The API port is
+# published on loopback only; the Cloudflare Tunnel remains the single entry point.
+# Container users, networks and published ports keep their defaults until the
+# Tunnel step is verified end-to-end; hardening is a separate follow-up.
 name: passive-scan-backend
 
 x-app-env: &app-env
   APP_ENV: ${APP_ENV:-production}
   REDIS_URL: redis://redis:6379/0
+
+# JSON log rotation: a crash loop must never fill the 32 GB VM disk.
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
 
 services:
   redis:
@@ -31,6 +43,7 @@ services:
       timeout: 3s
       retries: 5
     mem_limit: 192m
+    logging: *default-logging
 
   api:
     build:
@@ -52,6 +65,7 @@ services:
         condition: service_healthy
     restart: unless-stopped
     mem_limit: 512m
+    logging: *default-logging
 
   worker:
     build:
@@ -68,4 +82,7 @@ services:
       redis:
         condition: service_healthy
     restart: unless-stopped
-    mem_limit: 1g
+    # Largest share of the 4 GB budget: ARQ concurrency is the memory-hungry path.
+    mem_limit: 1536m
+    logging: *default-logging
+

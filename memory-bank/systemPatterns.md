@@ -13,7 +13,7 @@ Cloudflare Pages (Astro static) + Pages Functions / Workers   [free tier: 100k r
   └─ Signed internal call (X-Internal-Secret: INTERNAL_API_SECRET)
         │
         ▼  Cloudflare Tunnel (cloudflared, outbound only; origin IP never exposed)
-Proxmox VM (Docker Compose)
+Proxmox VM (Docker Compose)  [Prod VM only, see "Two-VM topology"]
   FastAPI (internal API only) → Redis (queue/state) → ARQ workers
   ARQ workers → 20 check plugins → scoring → rule-dictionary rendering   [zero-LLM]
   Support Orchestrator (S0–S3) → AI Gateway → cloud API / local LLM      [optional, off scan path]
@@ -28,6 +28,31 @@ DNS / HTTPS / crt.sh / RDAP
   deduplicate concurrent requests for the same domain through an in-flight lock.
 - **Origin never trusts the edge blindly:** `/internal/*` requires `X-Internal-Secret` matching
   `INTERNAL_API_SECRET`; only Pages Functions can reach it through the Tunnel.
+
+## Two-VM topology (Proxmox)
+
+| VM | Role | RAM | Contents |
+|---|---|---|---|
+| Dev VM | development, VS Code Server + Cline (`devagent`), offline tests | 8 GB | repo checkout, `backend/.venv`, Node/Astro toolchain, no production traffic |
+| Prod VM (`ps-prod-backend`) | production runtime, Ubuntu 24.04 minimized | **4 GB fixed** | Docker Compose (`redis`, `api`, `worker`) + `cloudflared`, checkout of `origin/main` (pull-only) |
+
+- **The Prod VM budget is 4 GB and non-negotiable.** The whole origin stack must fit inside it, so
+  the container ceilings in `backend/docker-compose.yml` (`redis` 192m + `api` 512m + `worker`
+  1536m ≈ 2.2 GB) deliberately leave headroom for the kernel, the Docker daemon, page cache and
+  `cloudflared`. Adding a fourth service or raising a ceiling requires re-measuring that budget.
+- **Backend services must stay small.** `worker` gets the largest share because ARQ concurrency is
+  the only memory-hungry path; `api` stays stateless and thin.
+- **Secrets live on the Prod VM only.** `backend/.env` is created and owned locally there (key list
+  in `backend/.env.example`) and is never committed, copied from the Dev VM, or read by agents.
+  The Dev VM works with mocks, so its `.env` is irrelevant to production.
+- **Deploys are pull-only and manual.** The operator runs `scripts/deploy-prod.sh` on the Prod VM:
+  it aborts when `backend/.env` is missing, fast-forwards `origin/main`, rebuilds the stack, and
+  verifies the API health probe before printing `docker compose ps`.
+- **Stability floor:** `restart: unless-stopped` on all three services plus JSON log rotation
+  (`max-size: "10m"`, `max-file: "3"`) so a crash loop cannot fill the 32 GB VM disk.
+- **Hardening is deferred, not dropped.** Container users, networks and published ports keep their
+  defaults until Cloudflare Tunnel (Step 6) is verified end-to-end; non-root/read-only/NETWORK
+  tightening lands right after that.
 
 ## Three orthogonal axes
 

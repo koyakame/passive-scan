@@ -35,6 +35,12 @@
 - [ ] **Step 5 — T0 frontend**
   Astro + Tailwind page, Turnstile widget, Pages Functions (rate limit, KV cache, polling),
   masked result rendering. Done when a real scan renders end-to-end.
+  Implemented (Batch 1–4-2b: pages, islands, BFF, KV 24h cache, IP rate limit, trilingual
+  legal copy aligned with the pseudonymous rate-limit hash). Portable build landed: Tailwind v3,
+  no adapter/workerd in dev, Astro compiler via the WASI binding on non-AVX2 hosts
+  (`npm test` 4 green, `npm run build` emits 9 pages, `npm run dev` serves 200).
+  Remaining: one end-to-end run under `wrangler pages dev dist` on an AVX2 host (workerd itself
+  still needs AVX2).
 - [ ] **Step 6 — Deploy & launch**
   Cloudflare Pages + Tunnel + Proxmox VM (`proxmox-admin` Docker Compose startup),
   secrets from `/etc/secrets/`, smoke test, monitoring. Done when a public T0 scan works unattended.
