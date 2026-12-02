@@ -8,9 +8,9 @@
  * public values (Turnstile *site* key, cache TTL) exclusively.
  */
 
-export const LOCALES = ["ja", "en", "zh-HK"] as const;
+export const LOCALES = ["en", "zh-HK", "ja"] as const;
 export type Locale = (typeof LOCALES)[number];
-export const DEFAULT_LOCALE: Locale = "ja";
+export const DEFAULT_LOCALE: Locale = "en";
 
 /** T0 is the only tier the free frontend may request (architecture §3). */
 export const T0_TIER = "T0";

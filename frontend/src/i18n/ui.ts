@@ -14,17 +14,20 @@
  *
  * Locale routing — the site is fully prerendered (`output: "static"`, the BFF
  * lives in `functions/`), so a locale cannot be chosen per request. Every page
- * therefore exists once per locale with a path prefix: `/` (ja), `/en`,
- * `/zh-HK`. `localePath()` / `localeFromPath()` / `stripLocale()` are the only
+ * therefore exists once per locale with a path prefix: `/` (en), `/zh-HK`,
+ * `/ja`. `localePath()` / `localeFromPath()` / `stripLocale()` are the only
  * helpers pages and `BaseLayout.astro` need to build canonical URLs, hreflang
- * links and the language switcher.
+ * links and the language selector. `functions/_middleware.ts` canonicalises
+ * `/en/*` to `/` and resolves the optional `?lang=` override.
+ *
+ * `LOCALES` is ordered as the language selector renders (default first).
  */
 
-export const LOCALES = ["ja", "en", "zh-HK"] as const;
+export const LOCALES = ["en", "zh-HK", "ja"] as const;
 export type Locale = (typeof LOCALES)[number];
 
-/** Japanese is the brand default and the unprefixed route. */
-export const DEFAULT_LOCALE: Locale = "ja";
+/** English is the site default and the unprefixed route. */
+export const DEFAULT_LOCALE: Locale = "en";
 
 /** Endonym of each locale, used by the language switcher (never translated). */
 export const LOCALE_LABELS: Readonly<Record<Locale, string>> = {
@@ -69,8 +72,9 @@ export function stripLocale(pathname: string): string {
 
 /**
  * Canonical, trailing-slash URL path for `path` in `locale`
- * (`("/privacy", "en")` -> `/en/privacy/`), matching Astro's `directory` build
- * format so canonicals never redirect.
+ * (`("/privacy", "ja")` -> `/ja/privacy/`, `("/privacy", "en")` ->
+ * `/privacy/`), matching Astro's `directory` build format so canonicals never
+ * redirect.
  */
 export function localePath(path: string, locale: Locale): string {
   const neutral = stripLocale(path.startsWith("/") ? path : `/${path}`);
@@ -444,7 +448,7 @@ const en: UiStrings = {
     submitting: "Submitting…",
     turnstileLabel: "Bot protection check",
     turnstileLoading: "Loading the verification widget…",
-    turnstileNote: "Cloudflare Turnstile keeps automated abuse out.",
+    turnstileNote: "Cloudflare Turnstile blocks automated abuse.",
     turnstileBypassNote: "Bot verification is skipped while running locally.",
     turnstileError:
       "The verification widget could not be loaded. Reload the page and try again.",
@@ -494,10 +498,10 @@ const en: UiStrings = {
     effortNote: (minutes: number) => `Estimated effort ${minutes} minutes in total`,
   },
   status: {
-    PASS: "pass",
-    WARN: "recommended",
-    FAIL: "action required",
-    NA: "not assessed",
+    PASS: "Pass",
+    WARN: "Recommended",
+    FAIL: "Action required",
+    NA: "Not assessed",
   },
   grade: {
     A: "Strong. Keep the current configuration.",
@@ -522,7 +526,7 @@ const en: UiStrings = {
       ORIGIN_UNAVAILABLE:
         "The scan service could not be reached. Please try again in a moment.",
       ORIGIN_UNAUTHORIZED:
-        "The scan service refused the edge credential. Please try again in a moment.",
+        "The scan service could not authenticate the request. Please try again in a moment.",
       SCAN_QUEUE_FAILED: "The scan could not be started. Please try again in a moment.",
       SCAN_LOOKUP_FAILED: "The scan result could not be loaded. Please try again in a moment.",
       RATE_LIMITED:
@@ -686,8 +690,8 @@ const zhHK: UiStrings = {
   nav: {
     label: "主選單",
     home: "檢測",
-    privacy: "私隱",
-    terms: "服務條款",
+    privacy: "私隱政策",
+    terms: "條款及細則",
     skipToContent: "跳至主要內容",
     language: "語言",
     switchTo: (label: string) => `切換至${label}`,
@@ -807,14 +811,14 @@ const zhHK: UiStrings = {
     privacy: {
       title: "私隱政策",
       description: "說明 Passive Scan 所處理的資料、用途、保存期及第三方服務。",
-      lead: "Passive Scan（下稱「本服務」）只處理診斷對外可見設定所必需的最少資料。",
+      lead: "Passive Scan（下稱「本服務」）只處理檢測對外可見設定所必需的最少資料。",
       sections: [
         {
           heading: "收集的資料",
           paragraphs: [
             "你只需輸入並傳送域名，我們不會收集姓名、電郵地址或帳戶資料。",
             "載入網站時，Cloudflare 會處理你的 IP 位址及瀏覽器代理等連線資料。IP 位址僅用於 Cloudflare Turnstile 的機械人驗證，以及限制可開始的檢測次數。",
-            "進行速率限制時，我們只會在 Cloudflare KV 儲存由 IP 位址與一小時時間窗組合而成的雜湊值。該雜湊值無法還原為 IP 位址，保存期最多一小時。我們不會儲存 IP 位址本身。",
+            "進行速率限制時，我們只會在 Cloudflare KV 儲存由 IP 位址與一小時時間窗組合而成的雜湊值。該雜湊值無法還原為 IP 位址，保留期最多一小時。我們不會儲存 IP 位址本身。",
           ],
         },
         {
@@ -827,7 +831,7 @@ const zhHK: UiStrings = {
           ],
         },
         {
-          heading: "保存期",
+          heading: "保留期限",
           paragraphs: [
             "檢測結果以域名及語言為鍵快取 24 小時，期滿後自動刪除。",
             "速率限制用的雜湊值會在一小時時間窗結束後自動失效。",
@@ -866,10 +870,10 @@ const zhHK: UiStrings = {
       ],
     },
     terms: {
-      title: "服務條款",
+      title: "條款及細則",
       description: "適用於免費 Passive Scan 快速檢測的條件、禁用行為及免責事項。",
       lead:
-        "本服務條款（下稱「本條款」）訂明 Passive Scan（下稱「本服務」）的使用條件。使用本服務即表示你同意本條款。",
+        "本條款及細則（下稱「本條款」）訂明 Passive Scan（下稱「本服務」）的使用條件。使用本服務即表示你同意本條款。",
       sections: [
         {
           heading: "適用範圍",
@@ -878,13 +882,13 @@ const zhHK: UiStrings = {
         {
           heading: "服務內容",
           paragraphs: [
-            "本服務就被輸入的域名，以 20 個項目、100 分為滿分被動檢測對外可見的設定，免費顯示分數、等級及三大嚴重問題（T0 免費快速檢測）。",
-            "檢測結果快取 24 小時，同一域名、同一語言再次檢測時可能顯示已儲存的結果。",
+            "本服務會就被輸入的域名，以 20 個項目、100 分為滿分被動檢測對外可見的設定，並免費顯示分數、等級及三大嚴重問題（T0 免費快速檢測）。",
+            "檢測結果快取 24 小時，同一域名、同一語言再次檢測時，可能顯示已儲存的結果。",
           ],
         },
         {
           heading: "可檢測的域名",
-          paragraphs: ["你只可檢測由你管理，或已取得正當授權進行檢測的域名。"],
+          paragraphs: ["你只可檢測由你管理，或你已獲正當授權進行檢測的域名。"],
         },
         {
           heading: "禁止行為",
@@ -893,21 +897,21 @@ const zhHK: UiStrings = {
             "以偵察、攻擊或恐嚇為目的檢測第三方域名",
             "干擾本服務運作、造成過度負荷或自動化大量存取",
             "繞過 Cloudflare Turnstile 或其他防護機制",
-            "未經營運者許可，轉售、轉載或改作檢測結果",
-            "其他違反法律或公序良俗的行為",
+            "未獲營運者許可，轉售、轉載或改作檢測結果",
+            "其他違反適用法律或公共秩序的行為",
           ],
         },
         {
           heading: "免責聲明",
           paragraphs: [
             "本服務按現狀提供。檢測結果僅彙總外界可觀察的設定，並非弱點評估或滲透測試。",
-            "營運者不保證結果的完整性、準確性或特定用途適用性，亦不保證因外部來源故障或變更而出現的無法判定（NA）。",
+            "營運者不保證結果的完整性、準確性或特定用途適用性；對於因外部來源故障或變更而無法判定（NA）的項目，營運者亦不承擔責任。",
           ],
         },
         {
           heading: "責任限制",
           paragraphs: [
-            "除營運者故意或重大過失外，營運者不就使用或無法使用本服務所引致的間接損失或利益損失負上責任。T0 免費快速檢測為免費提供。",
+            "除營運者故意或嚴重疏忽外，營運者不就使用或無法使用本服務所引致的間接損失或利潤損失負上責任。T0 免費快速檢測為免費提供。",
           ],
         },
         {
@@ -921,9 +925,9 @@ const zhHK: UiStrings = {
           ],
         },
         {
-          heading: "準據法與管轄",
+          heading: "適用法律及司法管轄權",
           paragraphs: [
-            "本條款以日本法律為準據法。就本服務產生的爭議，以營運者所在地的法院為第一審專屬管轄法院。",
+            "本條款受日本法律管轄。因本服務而產生的爭議，以營運者所在地的法院為第一審專屬管轄法院。",
           ],
         },
         {

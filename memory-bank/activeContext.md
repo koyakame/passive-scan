@@ -1,15 +1,13 @@
 # Active Context — Passive Scan (PS)
 
-## Done
-2-VM 構成を記録: Dev VM 8GB（VS Code Server + Cline、オフラインテスト）/ Prod VM `ps-prod-backend` 4GB 固定 RAM（Ubuntu 24.04 minimized、`redis`+`api`+`worker`+`cloudflared`、`origin/main` pull のみ）。backend は 4GB に収める前提で `backend/.env` は Prod VM 上でローカル管理。
-`backend/docker-compose.yml` に安定化設定（3 サービス `restart: unless-stopped`、mem_limit redis 192m / api 512m / worker 1536m、JSON ログ 10m×3）。`scripts/deploy-prod.sh` 新規（`.env` 存在チェックで中断 → `git pull --ff-only origin main` → `docker compose up --build -d` → health 200 待ち → `compose ps`）。
+## Done 2026-12-02 (locale routing rework)
+Default locale is `en`: pages emit `/` (en), `/zh-HK/`, `/ja/` — 9 prerendered pages, no `/en/`. `functions/_middleware.ts` 302s `/en/*` to the unprefixed canonical path and resolves `?lang=en|zh-HK|ja` (param stripped, unknown tags ignored); `/api/*`, non-GET/HEAD and asset paths pass through. Header switcher is now a native `<select>` (order en → zh-HK → ja, current page per locale, keyboard/screen-reader usable, no `localStorage`). `LOCALES` / `DEFAULT_LOCALE` aligned in `src/i18n/ui.ts` and `functions/_shared.ts`.
 
 ## Verified 2026-12-02
-`docker compose config --quiet`（backend、隔離コピーで `.env` 非接触）OK → render は redis 192m / api 512m / worker 1536m、全サービス `json-file` 10m×3 + `restart: unless-stopped`。`bash -n scripts/deploy-prod.sh` OK。直近 frontend: `npm test` 4 passed / `npm run build` exit 0（2026-12-01）。
+`npm run build` 9 pages exit 0 — `dist/index.html` lang=en, `/ja/` lang=ja, `/zh-HK/` lang=zh-HK, canonicals `/` and `/ja/`, select options en/zh-HK/ja with `selected` on the active tag. `npm test` 4 passed (cache-hit fixture key moved to `scan:t0:example.com:en`).
 
 ## Next
-1) Prod VM で `backend/.env` を手動作成し `scripts/deploy-prod.sh` を 1 回実行（`chmod +x` は運用者側）、実測 RAM 収支を確認。
-2) Step 6 Cloudflare Tunnel E2E → その後コンテナ harden（non-root / read-only / ネットワーク既定変更）。
-3) Step 5 残: AVX2 ホストで `wrangler pages dev dist` の実スキャン E2E、仕様差分（`turnstile_token` 名、poll 2s/90s、段階ステップ UI、T1 ロックプレビュー）。
-4) 準拠法・管轄・連絡先は事業実態に合わせて要確認。`@astrojs/cloudflare` は未使用依存。
+1) Prod VM で `backend/.env` 作成 → `scripts/deploy-prod.sh` 1 回実行、RAM 実測。
+2) Step 6 Cloudflare Tunnel E2E → コンテナ harden。`wrangler pages dev dist` で middleware の 302 を実機確認。
+3) Step 5 残: AVX2 ホストで実スキャン E2E。準拠法・管轄・連絡先は事業実態に合わせ要確認。
 

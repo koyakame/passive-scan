@@ -125,7 +125,7 @@ describe("POST /api/scan", () => {
       summary: { final_score: 88, grade: "B" },
     };
     const { kv, puts } = fakeKv({
-      "scan:t0:example.com:ja": JSON.stringify(cachedDocument),
+      "scan:t0:example.com:en": JSON.stringify(cachedDocument),
     });
     fetchMock.mockResolvedValue(jsonResponse({ success: true }));
 
@@ -136,7 +136,7 @@ describe("POST /api/scan", () => {
     expect(response.status).toBe(200);
     const body = await response.json();
     expect(body.cached).toBe(true);
-    expect(body.locale).toBe("ja");
+    expect(body.locale).toBe("en");
     expect(body.result.domain).toBe("example.com");
     // Turnstile only: the origin is never called…
     expect(fetchMock).toHaveBeenCalledTimes(1);

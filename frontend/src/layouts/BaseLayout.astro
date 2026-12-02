@@ -3,9 +3,9 @@
  * Static document shell shared by every T0 page.
  *
  * Routing contract (see `~/i18n/ui`): each page exists once per locale under a
- * path prefix — `/`, `/en/`, `/zh-HK/` — so this layout only needs a
+ * path prefix — `/` (en), `/zh-HK/`, `/ja/` — so this layout only needs a
  * locale-neutral `path` to build the canonical URL, the hreflang alternates and
- * the language switcher. Nothing here runs on the Workers runtime: the whole
+ * the language selector. Nothing here runs on the Workers runtime: the whole
  * site is prerendered and `/api/*` is served by `functions/`.
  */
 import "~/styles/global.css";
@@ -58,7 +58,10 @@ const navItems = [
 const alternates = LOCALES.map((tag) => ({
   tag,
   label: LOCALE_LABELS[tag],
+  /** Absolute URL for `hreflang` / canonical metadata. */
   href: new URL(localePath(path, tag), siteUrl).href,
+  /** Host-relative URL for the selector, so it never jumps between origins. */
+  local: localePath(path, tag),
 }));
 
 // Inline SVG favicon: no extra binary asset, no 404 on first paint.
@@ -142,26 +145,26 @@ const linkClass = "rounded-sm text-muted transition-colors hover:text-brand";
           </ul>
         </nav>
 
-        <nav class="ms-auto" aria-label={strings.nav.language}>
-          <ul class="flex flex-wrap items-center gap-x-3 text-sm">
+        <div class="ms-auto flex items-center gap-2 text-sm">
+          <label class="sr-only" for="language-select">{strings.nav.language}</label>
+          <select
+            id="language-select"
+            data-role="language-select"
+            class="rounded-md border border-line bg-surface px-2 py-1 text-sm text-ink"
+          >
             {
               alternates.map((alternate) => (
-                <li>
-                  <a
-                    class={alternate.tag === locale ? "font-semibold text-ink" : linkClass}
-                    href={alternate.href}
-                    hreflang={alternate.tag}
-                    lang={alternate.tag}
-                    aria-current={alternate.tag === locale ? "true" : undefined}
-                    title={strings.nav.switchTo(alternate.label)}
-                  >
-                    {alternate.label}
-                  </a>
-                </li>
+                <option
+                  value={alternate.local}
+                  selected={alternate.tag === locale}
+                  lang={alternate.tag}
+                >
+                  {alternate.label}
+                </option>
               ))
             }
-          </ul>
-        </nav>
+          </select>
+        </div>
       </div>
     </header>
 
@@ -189,3 +192,15 @@ const linkClass = "rounded-sm text-muted transition-colors hover:text-brand";
     </footer>
   </body>
 </html>
+
+<script>
+  // Native <select> keeps the language picker keyboard- and screen-reader-usable
+  // without shipping a widget. Each option already carries the canonical URL of
+  // the current page in that locale (`BaseLayout` builds it from `localePath`),
+  // so switching is a single navigation. No preference is stored: `?lang=` and
+  // `/en/*` are canonicalised by `functions/_middleware.ts` instead.
+  const selector = document.querySelector<HTMLSelectElement>("select[data-role='language-select']");
+  selector?.addEventListener("change", () => {
+    if (selector.value) window.location.assign(selector.value);
+  });
+</script>
