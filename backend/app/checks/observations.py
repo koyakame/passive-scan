@@ -31,8 +31,12 @@ from typing import Final, Iterable, Sequence
 
 import httpx
 
+from app.checks.ct_log import CtProfile, ct_profile
+from app.checks.dkim import DkimProfile, dkim_profile
+from app.checks.rdap import RdapProfile, rdap_profile
 from app.core.ssrf import validate_target
 from app.net.dns_client import AsyncDnsClient
+from app.net.http_client import HTTP_TIMEOUT_SECONDS, MAX_REDIRECTS, USER_AGENT
 from app.scoring.registry import Status
 
 #: Canonical domain used by the offline fixtures.
@@ -40,11 +44,6 @@ EXAMPLE_DOMAIN: Final[str] = "example.com"
 
 #: Hard bounds: a scan must finish in seconds even when the target is dead.
 DNS_TIMEOUT_SECONDS: Final[float] = 4.0
-HTTP_TIMEOUT_SECONDS: Final[float] = 5.0
-MAX_REDIRECTS: Final[int] = 3
-
-#: Identifies the passive scanner; no cookies, no credentials.
-USER_AGENT: Final[str] = "PassiveScan/0.1 (+passive-checks; no intrusive probes)"
 
 #: Response headers evaluated by the WEB_* checks.
 SECURITY_HEADERS: Final[tuple[str, ...]] = (
@@ -141,7 +140,7 @@ class DomainObservations:
     spf_record: str | None
     dmarc_record: str | None
     dmarc_policy: str | None
-    dkim_selector: str | None
+    dkim: DkimProfile | None
     mta_sts: str | None
     caa_records: tuple[str, ...]
     dnssec: bool | None
@@ -157,8 +156,8 @@ class DomainObservations:
     robots_txt: str | None
     security_txt: str | None
     llms_txt: str | None
-    rdap_expiry: str | None
-    ct_log_entries: int | None
+    rdap: RdapProfile | None
+    ct: CtProfile | None
     verification_records: tuple[VerificationRecord, ...]
 
     @property
@@ -180,7 +179,7 @@ def unavailable_observations(domain: str) -> DomainObservations:
         spf_record=None,
         dmarc_record=None,
         dmarc_policy=None,
-        dkim_selector=None,
+        dkim=None,
         mta_sts=None,
         caa_records=(),
         dnssec=None,
@@ -196,8 +195,8 @@ def unavailable_observations(domain: str) -> DomainObservations:
         robots_txt=None,
         security_txt=None,
         llms_txt=None,
-        rdap_expiry=None,
-        ct_log_entries=None,
+        rdap=None,
+        ct=None,
         verification_records=(),
     )
 
@@ -460,7 +459,21 @@ async def collect_observations(
         return unavailable_observations(domain)
 
     client = dns or AsyncDnsClient(timeout=DNS_TIMEOUT_SECONDS)
-    txt, mx, ns, caa, dnssec, dmarc_txt, mta_txt, www_cname, tls, http = await asyncio.gather(
+    (
+        txt,
+        mx,
+        ns,
+        caa,
+        dnssec,
+        dmarc_txt,
+        mta_txt,
+        www_cname,
+        tls,
+        http,
+        rdap,
+        ct,
+        dkim,
+    ) = await asyncio.gather(
         client.query_txt(domain),
         client.query_mx(domain),
         client.query_ns(domain),
@@ -471,6 +484,9 @@ async def collect_observations(
         client.query_cname(f"www.{domain}"),
         tls_profile(domain),
         http_profile(domain),
+        rdap_profile(domain),
+        ct_profile(domain),
+        dkim_profile(domain, dns=client),
     )
     if txt.degraded and mx.degraded and ns.degraded:
         return unavailable_observations(domain)
@@ -490,7 +506,7 @@ async def collect_observations(
         spf_record=spf_record_from(txt.records),
         dmarc_record=dmarc,
         dmarc_policy=dmarc_policy_from(dmarc),
-        dkim_selector=None,
+        dkim=dkim,
         mta_sts=next(
             (record for record in mta_txt.records if record.lower().startswith("v=stsv1")), None
         ),
@@ -508,8 +524,8 @@ async def collect_observations(
         robots_txt=http.robots_txt,
         security_txt=http.security_txt,
         llms_txt=http.llms_txt,
-        rdap_expiry=None,
-        ct_log_entries=None,
+        rdap=rdap,
+        ct=ct,
         verification_records=verification_records_from_txt(txt.records),
     )
 
@@ -544,7 +560,13 @@ def fixture_observations(domain: str = EXAMPLE_DOMAIN) -> DomainObservations:
         spf_record=f"v=spf1 include:_spf.{domain} ~all",
         dmarc_record=f"v=DMARC1; p=none; rua=mailto:dmarc@{domain}; fo=1",
         dmarc_policy="none",
-        dkim_selector="default",
+        dkim=DkimProfile(
+            selector="default",
+            key_type="rsa",
+            key_bits=2048,
+            delegated_to=None,
+            valid=True,
+        ),
         mta_sts=None,
         caa_records=(),
         dnssec=False,
@@ -563,8 +585,8 @@ def fixture_observations(domain: str = EXAMPLE_DOMAIN) -> DomainObservations:
         robots_txt="/robots.txt -> 200",
         security_txt=None,
         llms_txt=None,
-        rdap_expiry=None,
-        ct_log_entries=None,
+        rdap=None,
+        ct=None,
         verification_records=(
             VerificationRecord(
                 vendor="google",
@@ -584,12 +606,15 @@ def fixture_observations(domain: str = EXAMPLE_DOMAIN) -> DomainObservations:
 
 __all__ = [
     "DNS_TIMEOUT_SECONDS",
+    "CtProfile",
+    "DkimProfile",
     "DomainObservations",
     "EDGE_PROVIDER_SUFFIXES",
     "EXAMPLE_DOMAIN",
     "HttpProfile",
     "MAIL_PROVIDER_SUFFIXES",
     "NOT_OBSERVED",
+    "RdapProfile",
     "SECURITY_HEADERS",
     "TlsProfile",
     "VENDOR_PATTERNS",

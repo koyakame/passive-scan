@@ -1,11 +1,13 @@
 # Active Context — Passive Scan (PS)
 
-## Done 2026-12-04 (domain-specific T0 / scan_result 2.1.0)
-`app/checks/observations.py` は実測の受動観測（DNS + ルート GET + TLS ハンドシェイク、DNS 4s / HTTP 5s、プローブ単位で `NA` 縮退、SSRF ガード必須、検証トークンは `<redacted>`）。`app/checks/pipeline.py` が観測→20 チェックを決定的に生成し、fixture 経路（`USE_MOCK_SCANNER` / `PASSIVE_LOOKUPS_ENABLED=false`）と共通。
-T0 は `environment`（mail/edge/tls、未観測は `Not observed`）、`public_evidence`（masker は `evidence.public` を保持）、`summary.passed_highlights` を追加。`top_critical_issues` はカテゴリのラウンドロビンで分散。`DOM_PUBLIC_TRUST_FILES` は同一ベンダー 2 件以上 or 旧ベンダー残存のみ FAIL。
+## Done 2026-12-04 (observation depth: RDAP + CT + DKIM)
+`app/checks/rdap.py`: eTLD+1 bootstrap query with `follow_redirects=True` (302 → registry); expiry ≥30 days **and** clientTransferProhibited = PASS, otherwise FAIL, unreadable = NA.
+`app/checks/ct_log.py`: crt.sh JSON, cumulative `recent_90d`/`recent_365d` + unique names; WARN only when `recent_90d > 50` or `unique_names > 50`; wildcard reported neutrally in `ct_names`.
+`app/checks/dkim.py`: 9 well-known selectors, 1-hop CNAME delegation to the provider TXT; RSA ≥2048 / Ed25519 = PASS, weak or unusable = WARN, absent = NA.
+`app/net/http_client.py` centralises UA / 5s timeout / redirect bounds; `DomainObservations` carries `rdap`/`ct`/`dkim` profiles; pipeline evidence and i18n (`ct_names`, `dkim_delegation`) updated.
 
 ## Verified 2026-12-04
-`pytest` 111 passed（ネットワーク非使用）。`npm run build` 9 pages / `npx tsc --noEmit` / `npm test` 4 passed。実測スモーク: example.com で Cloudflare NS・TLSv1.3・DMARC reject を取得。
+`backend/.venv/bin/pytest backend/tests -q` → 119 passed (offline). `npm --prefix frontend run build` → 9 pages.
 
 ## Next
-1) 本番 `.env` で `PASSIVE_LOOKUPS_ENABLED=true` を確認（未設定時は fixture プロファイル）。2) RDAP 有効期限と CT ログ件数は未観測（`NA`）→ 収集実装。3) DKIM セレクタ探索は未実装（`NA`）。
+1) Live smoke of RDAP/CT/DKIM on a real domain (needs network). 2) crt.sh latency can exceed the 5s probe budget → watch the NA rate in production.

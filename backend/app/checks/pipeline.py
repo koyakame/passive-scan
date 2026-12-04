@@ -56,7 +56,7 @@ def derive_statuses(o: DomainObservations) -> dict[str, Status]:
             "quarantine": "WARN",
             "none": "FAIL",
         }.get(o.dmarc_policy or "", "NA"),
-        "MAIL_DKIM_CONFIG": "PASS" if o.dkim_selector else "NA",
+        "MAIL_DKIM_CONFIG": "NA" if o.dkim is None else "PASS" if o.dkim.strong else "WARN",
         "MAIL_MX_HYGIENE": (
             "PASS"
             if o.mail_provider.startswith("Null MX")
@@ -112,9 +112,15 @@ def derive_statuses(o: DomainObservations) -> dict[str, Status]:
             else "PASS"
         ),
         "DOM_CT_SUBDOMAIN_HYGIENE": (
-            "NA" if o.ct_log_entries is None else "WARN" if o.ct_log_entries > 100 else "PASS"
+            "NA" if o.ct is None else "WARN" if o.ct.sprawl else "PASS"
         ),
-        "DOM_RDAP_EXPIRY_LOCK": "NA" if o.rdap_expiry is None else "PASS",
+        "DOM_RDAP_EXPIRY_LOCK": (
+            "NA"
+            if o.rdap is None or o.rdap.days_remaining is None
+            else "PASS"
+            if o.rdap.compliant
+            else "FAIL"
+        ),
         "DOM_CAA_RECORD": "PASS" if o.caa_records else "WARN",
         "DOM_DNSSEC_STATUS": "NA" if o.dnssec is None else "PASS" if o.dnssec else "WARN",
         "DOM_PUBLIC_TRUST_FILES": trust_file_status(o.verification_records),
@@ -146,14 +152,21 @@ def public_observations(check_id: str, o: DomainObservations) -> list[dict[str, 
     if check_id in ("MAIL_DMARC_EXISTS", "MAIL_DMARC_POLICY"):
         return [_obs("dmarc_record", o.dmarc_record or f"no TXT record at _dmarc.{o.domain}")]
     if check_id == "MAIL_DKIM_CONFIG":
-        if not o.dkim_selector:
+        profile = o.dkim
+        if profile is None:
             return [_obs("dns_record", "no published DKIM selector was observed")]
-        return [
+        name = f"{profile.selector}._domainkey.{o.domain}"
+        if not profile.valid:
+            return [_obs("dns_record", f"{name} TXT present without a usable v=DKIM1 key")]
+        rows = [
             _obs(
                 "dns_record",
-                f"{o.dkim_selector}._domainkey.{o.domain} TXT v=DKIM1; k=rsa; p=<redacted>",
+                f"{name} TXT v=DKIM1; k={profile.key_type or 'rsa'}; p=<redacted>",
             )
         ]
+        if profile.delegated_to:
+            rows.append(_obs("dkim_delegation", f"{name} CNAME {profile.delegated_to}"))
+        return rows
     if check_id == "MAIL_MX_HYGIENE":
         return [_obs("mx_record", ", ".join(o.mx) or "no MX record (the domain accepts no mail)")]
     if check_id == "MAIL_MTA_STS_TLS":
@@ -195,14 +208,34 @@ def public_observations(check_id: str, o: DomainObservations) -> list[dict[str, 
             return [_obs("header_missing", "Server")]
         return [_obs("header_present", f"Server: {o.server_header}")]
     if check_id == "DOM_CT_SUBDOMAIN_HYGIENE":
-        value = (
-            f"{o.ct_log_entries} certificate-transparency entries"
-            if o.ct_log_entries is not None
-            else "certificate-transparency coverage was not measured"
+        profile = o.ct
+        if profile is None:
+            return [_obs("ct_log", "certificate-transparency coverage was not measured")]
+        counts = (
+            f"{profile.unique_names} unique names; "
+            f"{profile.recent_90d} issued in 90 days; {profile.recent_365d} in 365 days"
         )
-        return [_obs("ct_log", value)]
+        wildcard = (
+            "wildcard names observed: " + ", ".join(profile.wildcard_names[:3])
+            if profile.wildcard_names
+            else "no wildcard names observed"
+        )
+        return [_obs("ct_log", counts), _obs("ct_names", wildcard)]
     if check_id == "DOM_RDAP_EXPIRY_LOCK":
-        return [_obs("rdap", o.rdap_expiry or "registry data (RDAP) was not queried")]
+        profile = o.rdap
+        if profile is None:
+            return [_obs("rdap", "registry data (RDAP) was not queried")]
+        if profile.days_remaining is None or profile.expiry is None:
+            return [_obs("rdap", f"no expiration event in the RDAP answer for {o.domain}")]
+        parts = [
+            f"expires {profile.expiry} ({profile.days_remaining} days)",
+            f"transfer lock {'set' if profile.transfer_locked else 'not set'}",
+        ]
+        if profile.registrar:
+            parts.append(f"registrar {profile.registrar}")
+        if profile.statuses:
+            parts.append("status " + ", ".join(profile.statuses))
+        return [_obs("rdap", "; ".join(parts))]
     if check_id == "DOM_CAA_RECORD":
         return [_obs("caa_record", "; ".join(o.caa_records) or f"no CAA record at {o.domain}")]
     if check_id == "DOM_DNSSEC_STATUS":
