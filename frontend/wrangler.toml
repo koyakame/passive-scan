@@ -15,7 +15,7 @@ compatibility_date = "2026-11-01"
 TURNSTILE_BYPASS = "false"
 # Public site origin (no secret): used for metadata/canonical links only.
 SITE_URL = "https://passive-scan.pages.dev"
-BACKEND_API_URL = "https://audit-api.connectingpoint.com.hk”
+BACKEND_API_URL = "https://audit-api.connectingpoint.com.hk"
 PUBLIC_TURNSTILE_SITE_KEY = "0x4AAAAAAGcO1IZthEogkUyQ"
 
 # 24h T0 result cache — key `scan:t0:<domain>:<locale>`, TTL 86400 written once
