@@ -13,6 +13,8 @@
     "tenant_id",
     "scanned_at",
     "cached",
+    "environment",
+    "public_evidence",
     "summary",
     "checks"
   ],
@@ -21,7 +23,7 @@
       "type": "string",
       "description": "Contract version. Bump on any breaking change (check id set, weights, summary fields).",
       "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$",
-      "default": "2.0.0"
+      "default": "2.1.0"
     },
     "job_id": {
       "type": "string",
@@ -63,6 +65,16 @@
     "rendered": {
       "description": "Localized remediation packet; null until the worker or a ?locale= read renders it.",
       "anyOf": [{ "$ref": "#/$defs/renderedReport" }, { "type": "null" }]
+    },
+    "environment": {
+      "$ref": "#/$defs/environmentSnapshot",
+      "description": "Deterministic infrastructure badges shown above the T0 findings."
+    },
+    "public_evidence": {
+      "type": "array",
+      "description": "T0-safe observations per check. Raw verification tokens are always redacted.",
+      "maxItems": 20,
+      "items": { "$ref": "#/$defs/publicEvidence" }
     },
     "summary": { "$ref": "#/$defs/summary" },
     "checks": {
@@ -139,7 +151,8 @@
         "grade",
         "applied_caps",
         "category_scores",
-        "top_critical_issues"
+        "top_critical_issues",
+        "passed_highlights"
       ],
       "properties": {
         "raw_score": {
@@ -173,9 +186,15 @@
         },
         "top_critical_issues": {
           "type": "array",
-          "description": "At most 3 FAIL/WARN checks for the T0 hook, ordered by points_max descending then id ascending.",
+          "description": "At most 3 FAIL/WARN checks for the T0 hook, balanced across categories (FAIL first, then WARN; best candidate of every category first).",
           "maxItems": 3,
           "items": { "$ref": "#/$defs/criticalIssue" }
+        },
+        "passed_highlights": {
+          "type": "array",
+          "description": "At most 3 PASS checks with their concrete observed value, balanced across categories.",
+          "maxItems": 3,
+          "items": { "$ref": "#/$defs/passedHighlight" }
         }
       }
     },
@@ -192,6 +211,83 @@
           "description": "Rule dictionary key (rule_id), e.g. 'MAIL-SPF_EXISTS'.",
           "pattern": "^(MAIL|WEB|DOM|CT)-[A-Z0-9_]+$"
         }
+      }
+    },
+    "evidenceObservation": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "One concrete public observation: a localizable label key and the observed value.",
+      "required": ["label", "value"],
+      "properties": {
+        "label": { "type": "string", "pattern": "^[a-z0-9_]+$", "maxLength": 40 },
+        "value": { "type": "string", "minLength": 1, "maxLength": 200 }
+      }
+    },
+    "publicEvidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "T0-safe observations for one check (raw verification tokens always redacted).",
+      "required": ["check_id", "category", "observations"],
+      "properties": {
+        "check_id": { "$ref": "#/$defs/checkId" },
+        "category": { "$ref": "#/$defs/category" },
+        "observations": {
+          "type": "array",
+          "maxItems": 4,
+          "items": { "$ref": "#/$defs/evidenceObservation" }
+        }
+      }
+    },
+    "passedHighlight": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "A check the target already passes, with its concrete observed value.",
+      "required": ["check_id", "category", "rule_key", "evidence"],
+      "properties": {
+        "check_id": { "$ref": "#/$defs/checkId" },
+        "category": { "$ref": "#/$defs/category" },
+        "rule_key": { "type": "string", "pattern": "^(MAIL|WEB|DOM|CT)-[A-Z0-9_]+$" },
+        "evidence": { "type": "string", "maxLength": 200 }
+      }
+    },
+    "mailProviderBadge": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["provider", "evidence"],
+      "properties": {
+        "provider": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "evidence": { "type": "string", "maxLength": 200 }
+      }
+    },
+    "edgeBadge": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["provider", "evidence"],
+      "properties": {
+        "provider": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "evidence": { "type": "string", "maxLength": 200 }
+      }
+    },
+    "tlsBadge": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["issuer", "evidence", "not_after", "days_remaining"],
+      "properties": {
+        "issuer": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "evidence": { "type": "string", "maxLength": 200 },
+        "not_after": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "days_remaining": { "type": "integer", "minimum": 0, "maximum": 3650 }
+      }
+    },
+    "environmentSnapshot": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Deterministic infrastructure badges of the target, derived from the collected DNS/HTTP data.",
+      "required": ["mail_provider", "edge", "tls"],
+      "properties": {
+        "mail_provider": { "$ref": "#/$defs/mailProviderBadge" },
+        "edge": { "$ref": "#/$defs/edgeBadge" },
+        "tls": { "$ref": "#/$defs/tlsBadge" }
       }
     },
     "categoryScoreMail": {

@@ -7,11 +7,17 @@ and every AI call is served by ``httpx.MockTransport``.
 
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass, field
 from typing import Any
 
 import pytest
 from httpx import ASGITransport, AsyncClient
+
+#: The suite is offline by contract: the worker must never open a socket. Set
+#: before any ``Settings()`` is built, so every fixture and the cached singleton
+#: resolve the fixture observation profile instead of live probes.
+os.environ.setdefault("PASSIVE_LOOKUPS_ENABLED", "false")
 
 from app.core.config import Settings
 from app.core.store import InMemoryJobStore

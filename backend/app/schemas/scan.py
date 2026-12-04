@@ -38,8 +38,12 @@ UUID_PATTERN = r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
 
 CHECK_COUNT = len(CHECK_IDS)
 MAX_CRITICAL_ISSUES = 3
+#: Passed checks surfaced next to the action items in the free report.
+MAX_PASSED_HIGHLIGHTS = 3
 #: One remediation owner per role in the vendor email wrapper.
 MAX_ROLES = 3
+#: Short public observation: label key + concrete observed value.
+OBSERVATION_LABEL_PATTERN = r"^[a-z0-9_]+$"
 
 
 class _StrictModel(BaseModel):
@@ -100,6 +104,61 @@ class CriticalIssue(_StrictModel):
     rule_key: str = Field(pattern=RULE_KEY_PATTERN)
 
 
+class EvidenceObservation(_StrictModel):
+    """One concrete public observation: a localized-able label key + raw value."""
+
+    label: str = Field(pattern=OBSERVATION_LABEL_PATTERN, max_length=40)
+    value: str = Field(min_length=1, max_length=200)
+
+
+class PublicEvidence(_StrictModel):
+    """T0-safe observations for one check (raw tokens are always redacted)."""
+
+    check_id: CheckId
+    category: Category
+    observations: list[EvidenceObservation] = Field(default_factory=list, max_length=4)
+
+
+class PassedHighlight(_StrictModel):
+    """A check the target already passes, with its concrete observed value."""
+
+    check_id: CheckId
+    category: Category
+    rule_key: str = Field(pattern=RULE_KEY_PATTERN)
+    evidence: str = Field(default="", max_length=200)
+
+
+class MailProviderBadge(_StrictModel):
+    """Mail provider inferred from the MX records."""
+
+    provider: str = Field(min_length=1, max_length=80)
+    evidence: str = Field(default="", max_length=200)
+
+
+class EdgeBadge(_StrictModel):
+    """DNS / CDN edge inferred from the NS and CNAME records."""
+
+    provider: str = Field(min_length=1, max_length=80)
+    evidence: str = Field(default="", max_length=200)
+
+
+class TlsBadge(_StrictModel):
+    """Certificate profile: issuer plus the validity window."""
+
+    issuer: str = Field(min_length=1, max_length=80)
+    evidence: str = Field(default="", max_length=200)
+    not_after: str = Field(pattern=r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
+    days_remaining: int = Field(ge=0, le=3650)
+
+
+class EnvironmentSnapshot(_StrictModel):
+    """Deterministic infrastructure badges shown above the T0 findings."""
+
+    mail_provider: MailProviderBadge
+    edge: EdgeBadge
+    tls: TlsBadge
+
+
 class ScanSummary(_StrictModel):
     raw_score: int = Field(ge=0, le=100)
     final_score: int = Field(ge=0, le=100)
@@ -107,6 +166,9 @@ class ScanSummary(_StrictModel):
     applied_caps: list[CapId] = Field(default_factory=list)
     category_scores: CategoryScores
     top_critical_issues: list[CriticalIssue] = Field(default_factory=list, max_length=MAX_CRITICAL_ISSUES)
+    passed_highlights: list[PassedHighlight] = Field(
+        default_factory=list, max_length=MAX_PASSED_HIGHLIGHTS
+    )
 
     @model_validator(mode="after")
     def _cap_never_raises_the_score(self) -> "ScanSummary":
@@ -173,6 +235,10 @@ class ScanResult(_StrictModel):
     cached: bool = False
     #: Filled by the worker; re-rendered on demand by ``GET /api/v1/scans/{job_id}?locale=``.
     rendered: RenderedReport | None = None
+    #: Deterministic infrastructure badges for the T0 report header.
+    environment: EnvironmentSnapshot
+    #: T0-safe observations per check; never contains a raw verification token.
+    public_evidence: list[PublicEvidence] = Field(default_factory=list, max_length=CHECK_COUNT)
     summary: ScanSummary
     checks: list[CheckResult] = Field(min_length=CHECK_COUNT, max_length=CHECK_COUNT)
 
@@ -181,6 +247,8 @@ class ScanResult(_StrictModel):
         ids = [check.id for check in self.checks]
         if len(set(ids)) != len(ids):
             raise ValueError("checks must not contain duplicate ids")
+        if len({item.check_id for item in self.public_evidence}) != len(self.public_evidence):
+            raise ValueError("public_evidence must not contain duplicate check ids")
         return self
 
 
@@ -222,8 +290,14 @@ __all__ = [
     "CheckId",
     "CheckResult",
     "CriticalIssue",
+    "EdgeBadge",
+    "EnvironmentSnapshot",
+    "EvidenceObservation",
     "JobStatus",
     "Locale",
+    "MailProviderBadge",
+    "PassedHighlight",
+    "PublicEvidence",
     "RenderedEmail",
     "RenderedItem",
     "RenderedReport",
@@ -233,4 +307,5 @@ __all__ = [
     "ScanResult",
     "ScanSummary",
     "Tier",
+    "TlsBadge",
 ]

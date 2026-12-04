@@ -22,6 +22,12 @@ from arq.connections import ArqRedis, RedisSettings, create_pool
 from jsonschema import Draft202012Validator
 
 from app.core.config import Settings, get_settings, resolve_shared_dir
+from app.checks.observations import (
+    DomainObservations,
+    collect_observations,
+    fixture_observations,
+    unavailable_observations,
+)
 from app.core.store import JobStore, RedisJobStore
 from app.rendering.renderer import render_localized_report
 from app.schemas.scan import Locale
@@ -73,6 +79,23 @@ def validate_scan_result(result: Mapping[str, Any]) -> None:
     raise ScanResultInvalid(detail)
 
 
+async def resolve_observations(domain: str, settings: Settings) -> DomainObservations:
+    """Passive observations for ``domain``: live probes, or the offline fixture.
+
+    ``USE_MOCK_SCANNER`` (and the offline test suite) take the fixed fixture so no
+    network is touched; production runs the real DNS/HTTP/TLS probes. Any
+    unexpected failure degrades to ``unavailable`` (every check ``NA``) instead of
+    failing the job, so a transient timeout never loses the whole scan.
+    """
+    if settings.use_mock_scanner or not settings.passive_lookups_enabled:
+        return fixture_observations(domain)
+    try:
+        return await collect_observations(domain)
+    except Exception:  # noqa: BLE001 - a probe failure must not fail the job
+        logger.exception("observations_failed domain=%s", domain)
+        return unavailable_observations(domain)
+
+
 async def scan_job(
     ctx: dict[str, Any],
     job_id: str,
@@ -81,12 +104,19 @@ async def scan_job(
     tenant_id: str = "default",
     locale: Locale = "ja",
 ) -> dict[str, Any]:
-    """ARQ job entry point: compute, render, validate, persist."""
+    """ARQ job entry point: observe, evaluate, render, validate, persist."""
     store: JobStore = ctx["job_store"]
+    settings: Settings = ctx.get("settings") or get_settings()
     await store.mark_in_progress(job_id)
     try:
+        observations = await resolve_observations(domain, settings)
         result = build_mock_result(
-            job_id=job_id, domain=domain, tier=tier, tenant_id=tenant_id, locale=locale
+            job_id=job_id,
+            domain=domain,
+            tier=tier,
+            tenant_id=tenant_id,
+            locale=locale,
+            observations=observations,
         )
         result.rendered = render_localized_report(result, locale=locale)
         document = result.model_dump(mode="json")

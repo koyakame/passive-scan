@@ -63,6 +63,48 @@ export interface CriticalIssue {
   rule_key: string;
 }
 
+/** One concrete public observation: a localizable label key plus its value. */
+export interface EvidenceObservation {
+  label: string;
+  value: string;
+}
+
+/** T0-safe observations of one check (`result.public_evidence`, max 4 rows). */
+export interface PublicEvidence {
+  check_id: string;
+  category: Category;
+  observations: EvidenceObservation[];
+}
+
+/** A check the target already passes, with its concrete observed value. */
+export interface PassedHighlight {
+  check_id: string;
+  category: Category;
+  rule_key: string;
+  evidence: string;
+}
+
+/** One infrastructure badge of the environment snapshot. */
+export interface ProviderBadge {
+  provider: string;
+  evidence: string;
+}
+
+/** Certificate profile: issuer, validity window and days remaining. */
+export interface TlsBadge {
+  issuer: string;
+  evidence: string;
+  not_after: string;
+  days_remaining: number;
+}
+
+/** Deterministic infrastructure badges shown above the T0 findings. */
+export interface EnvironmentSnapshot {
+  mail_provider: ProviderBadge;
+  edge: ProviderBadge;
+  tls: TlsBadge;
+}
+
 export interface CategoryScore {
   earned: number;
   max: number;
@@ -75,6 +117,8 @@ export interface ScanSummary {
   applied_caps: CapId[];
   category_scores: Record<Category, CategoryScore>;
   top_critical_issues: CriticalIssue[];
+  /** Checks the target already passes, with their observed values (max 3). */
+  passed_highlights: PassedHighlight[];
 }
 
 
@@ -130,6 +174,10 @@ export interface ScanResultDocument {
   cached: boolean;
   locale?: Locale;
   rendered?: RenderedReport | null;
+  /** Infrastructure badges derived from the collected DNS/HTTP data. */
+  environment: EnvironmentSnapshot;
+  /** T0-safe public observations per check, joined by `check_id`. */
+  public_evidence: PublicEvidence[];
   summary: ScanSummary;
   checks: CheckEntry[];
 }

@@ -1,13 +1,11 @@
 # Active Context — Passive Scan (PS)
 
-## Done 2026-12-02 (locale routing rework)
-Default locale is `en`: pages emit `/` (en), `/zh-HK/`, `/ja/` — 9 prerendered pages, no `/en/`. `functions/_middleware.ts` 302s `/en/*` to the unprefixed canonical path and resolves `?lang=en|zh-HK|ja` (param stripped, unknown tags ignored); `/api/*`, non-GET/HEAD and asset paths pass through. Header switcher is now a native `<select>` (order en → zh-HK → ja, current page per locale, keyboard/screen-reader usable, no `localStorage`). `LOCALES` / `DEFAULT_LOCALE` aligned in `src/i18n/ui.ts` and `functions/_shared.ts`.
+## Done 2026-12-04 (domain-specific T0 / scan_result 2.1.0)
+`app/checks/observations.py` は実測の受動観測（DNS + ルート GET + TLS ハンドシェイク、DNS 4s / HTTP 5s、プローブ単位で `NA` 縮退、SSRF ガード必須、検証トークンは `<redacted>`）。`app/checks/pipeline.py` が観測→20 チェックを決定的に生成し、fixture 経路（`USE_MOCK_SCANNER` / `PASSIVE_LOOKUPS_ENABLED=false`）と共通。
+T0 は `environment`（mail/edge/tls、未観測は `Not observed`）、`public_evidence`（masker は `evidence.public` を保持）、`summary.passed_highlights` を追加。`top_critical_issues` はカテゴリのラウンドロビンで分散。`DOM_PUBLIC_TRUST_FILES` は同一ベンダー 2 件以上 or 旧ベンダー残存のみ FAIL。
 
-## Verified 2026-12-02
-`npm run build` 9 pages exit 0 — `dist/index.html` lang=en, `/ja/` lang=ja, `/zh-HK/` lang=zh-HK, canonicals `/` and `/ja/`, select options en/zh-HK/ja with `selected` on the active tag. `npm test` 4 passed (cache-hit fixture key moved to `scan:t0:example.com:en`).
+## Verified 2026-12-04
+`pytest` 111 passed（ネットワーク非使用）。`npm run build` 9 pages / `npx tsc --noEmit` / `npm test` 4 passed。実測スモーク: example.com で Cloudflare NS・TLSv1.3・DMARC reject を取得。
 
 ## Next
-1) Prod VM で `backend/.env` 作成 → `scripts/deploy-prod.sh` 1 回実行、RAM 実測。
-2) Step 6 Cloudflare Tunnel E2E → コンテナ harden。`wrangler pages dev dist` で middleware の 302 を実機確認。
-3) Step 5 残: AVX2 ホストで実スキャン E2E。準拠法・管轄・連絡先は事業実態に合わせ要確認。
-
+1) 本番 `.env` で `PASSIVE_LOOKUPS_ENABLED=true` を確認（未設定時は fixture プロファイル）。2) RDAP 有効期限と CT ログ件数は未観測（`NA`）→ 収集実装。3) DKIM セレクタ探索は未実装（`NA`）。

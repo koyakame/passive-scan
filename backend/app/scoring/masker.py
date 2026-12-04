@@ -7,6 +7,7 @@ triggers a rescan, so a T1 upgrade is an entitlement change only.
 | field                | T0                        | T1 / T2 / T3 |
 |----------------------|---------------------------|--------------|
 | ``evidence``         | ``{"redacted": true}``    | full         |
+| ``public_evidence``  | preserved (T0-safe)       | preserved    |
 | ``masked``           | ``true``                  | ``false``    |
 | ``summary``          | preserved                 | preserved    |
 | ``top_critical_issues`` | capped at 3 (schema max) | same       |

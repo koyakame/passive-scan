@@ -41,6 +41,33 @@ const categories = [
     <p class="mt-1 text-sm text-muted" data-role="cached" hidden></p>
   </header>
 
+  <section
+    class="mt-5 rounded-xl border border-line bg-surface p-4"
+    data-role="snapshot"
+    hidden
+    aria-labelledby="scan-snapshot-heading"
+  >
+    <h3 id="scan-snapshot-heading" class="text-sm font-semibold">{strings.result.snapshot.heading}</h3>
+    <dl class="mt-3 grid gap-3 text-sm sm:grid-cols-3">
+      <div>
+        <dt class="text-muted">{strings.result.snapshot.mailProvider}</dt>
+        <dd class="mt-1 font-medium" data-role="snapshot-mail"></dd>
+        <dd class="break-all text-xs text-muted" data-role="snapshot-mail-evidence"></dd>
+      </div>
+      <div>
+        <dt class="text-muted">{strings.result.snapshot.dnsEdge}</dt>
+        <dd class="mt-1 font-medium" data-role="snapshot-edge"></dd>
+        <dd class="break-all text-xs text-muted" data-role="snapshot-edge-evidence"></dd>
+      </div>
+      <div>
+        <dt class="text-muted">{strings.result.snapshot.tlsCertificate}</dt>
+        <dd class="mt-1 font-medium" data-role="snapshot-tls"></dd>
+        <dd class="break-all text-xs text-muted" data-role="snapshot-tls-evidence"></dd>
+        <dd class="mt-1 text-xs text-muted" data-role="snapshot-tls-days"></dd>
+      </div>
+    </dl>
+  </section>
+
   <div class="mt-5 grid gap-4 md:grid-cols-3">
     <div class="rounded-xl border border-line bg-surface p-5">
       <p class="text-sm text-muted">{strings.result.scoreLabel}</p>
@@ -86,6 +113,12 @@ const categories = [
     <p class="mt-3 text-sm text-muted" data-role="effort" hidden></p>
   </section>
 
+  <section class="mt-8" aria-labelledby="scan-passed-heading" data-role="passed-section" hidden>
+    <h3 id="scan-passed-heading" class="text-lg font-semibold">{strings.result.passedHeading}</h3>
+    <p class="mt-1 text-sm text-muted">{strings.result.passedHint}</p>
+    <ul class="mt-4 grid gap-3" data-role="passed"></ul>
+  </section>
+
   <section class="mt-8" aria-labelledby="scan-checks-heading">
     <h3 id="scan-checks-heading" class="text-lg font-semibold">{strings.result.checksHeading}</h3>
     <div class="mt-3 overflow-x-auto rounded-xl border border-line bg-surface">
@@ -116,7 +149,7 @@ const categories = [
     SCAN_START_EVENT,
     type ScanResultDetail,
   } from "~/lib/scan-events";
-  import type { Category, CheckStatus, RenderedItem } from "~/lib/scan-client";
+  import type { Category, CheckStatus, EvidenceObservation, RenderedItem } from "~/lib/scan-client";
 
   const STATUS_CLASS: Readonly<Record<CheckStatus, string>> = {
     PASS: "border-line bg-canvas text-muted",
@@ -175,6 +208,25 @@ const categories = [
     const issuesEmpty = requireEl<HTMLElement>(root, '[data-role="issues-empty"]');
     const effortNote = requireEl<HTMLElement>(root, '[data-role="effort"]');
     const checksBody = requireEl<HTMLElement>(root, '[data-role="checks"]');
+    const snapshotSection = requireEl<HTMLElement>(root, '[data-role="snapshot"]');
+    const snapshotMail = requireEl<HTMLElement>(root, '[data-role="snapshot-mail"]');
+    const snapshotMailEvidence = requireEl<HTMLElement>(
+      root,
+      '[data-role="snapshot-mail-evidence"]',
+    );
+    const snapshotEdge = requireEl<HTMLElement>(root, '[data-role="snapshot-edge"]');
+    const snapshotEdgeEvidence = requireEl<HTMLElement>(
+      root,
+      '[data-role="snapshot-edge-evidence"]',
+    );
+    const snapshotTls = requireEl<HTMLElement>(root, '[data-role="snapshot-tls"]');
+    const snapshotTlsEvidence = requireEl<HTMLElement>(
+      root,
+      '[data-role="snapshot-tls-evidence"]',
+    );
+    const snapshotTlsDays = requireEl<HTMLElement>(root, '[data-role="snapshot-tls-days"]');
+    const passedSection = requireEl<HTMLElement>(root, '[data-role="passed-section"]');
+    const passedList = requireEl<HTMLElement>(root, '[data-role="passed"]');
     const categoryCells: Readonly<Record<Category, HTMLElement | null>> = {
       mail: root.querySelector<HTMLElement>('[data-role="category-mail"]'),
       web: root.querySelector<HTMLElement>('[data-role="category-web"]'),
@@ -187,6 +239,12 @@ const categories = [
         `inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium ${STATUS_CLASS[status]}`,
         strings.status[status],
       );
+
+    // Vocabulary the origin does not own: short check names and evidence labels.
+    const checkLabels = strings.result.checkLabels as Record<string, string>;
+    const evidenceLabels = strings.result.evidenceLabels as Record<string, string>;
+    const checkLabel = (id: string): string => checkLabels[id] ?? id;
+    const evidenceLabel = (label: string): string => evidenceLabels[label] ?? label;
 
     onScanEvent(SCAN_START_EVENT, () => {
       root.hidden = true;
@@ -238,13 +296,48 @@ const categories = [
 
       issuesList.replaceChildren();
       issuesEmpty.hidden = summary.top_critical_issues.length > 0;
+
+      // `result.public_evidence` is the T0-safe projection kept by the BFF mask;
+      // it is joined by check id, so no evidence is ever re-derived here.
+      const evidenceByCheck = new Map<string, readonly EvidenceObservation[]>(
+        (result.public_evidence ?? []).map((entry) => [entry.check_id, entry.observations]),
+      );
+
+      const environment = result.environment;
+      snapshotSection.hidden = !environment;
+      if (environment) {
+        snapshotMail.textContent = environment.mail_provider.provider;
+        snapshotMailEvidence.textContent = environment.mail_provider.evidence;
+        snapshotEdge.textContent = environment.edge.provider;
+        snapshotEdgeEvidence.textContent = environment.edge.evidence;
+        snapshotTls.textContent = environment.tls.issuer;
+        snapshotTlsEvidence.textContent = environment.tls.evidence;
+        snapshotTlsDays.textContent = strings.result.snapshot.daysRemaining(
+          environment.tls.days_remaining,
+        );
+      }
+
       for (const issue of summary.top_critical_issues) {
         const item = items.get(issue.check_id);
         const card = make("li", "rounded-xl border border-line bg-surface p-4");
         const top = make("div", "flex flex-wrap items-start justify-between gap-2");
-        top.append(make("h4", "text-base font-semibold", item?.title ?? issue.check_id));
+        top.append(make("h4", "text-base font-semibold", item?.title ?? checkLabel(issue.check_id)));
         top.append(badge(item?.status ?? "FAIL"));
         card.append(top);
+        const observations = evidenceByCheck.get(issue.check_id) ?? [];
+        if (observations.length > 0) {
+          const evidenceList = make("ul", "mt-2 space-y-1 break-all text-xs text-muted");
+          for (const observation of observations) {
+            evidenceList.append(
+              make(
+                "li",
+                undefined,
+                `${evidenceLabel(observation.label)}: ${observation.value}`,
+              ),
+            );
+          }
+          card.append(evidenceList);
+        }
         if (item?.description) card.append(make("p", "mt-2 text-sm", item.description));
         if (item?.impact_explanation) {
           card.append(make("p", "mt-2 text-sm text-muted", item.impact_explanation));
@@ -258,11 +351,26 @@ const categories = [
       effortNote.hidden = effort <= 0;
       if (effort > 0) effortNote.textContent = strings.result.effortNote(effort);
 
+      const passes = summary.passed_highlights ?? [];
+      passedSection.hidden = passes.length === 0;
+      passedList.replaceChildren();
+      for (const pass of passes) {
+        const card = make("li", "rounded-xl border border-line bg-surface p-4");
+        const head = make("div", "flex flex-wrap items-center gap-2");
+        head.append(make("h4", "text-base font-semibold", checkLabel(pass.check_id)));
+        head.append(badge("PASS"));
+        card.append(head);
+        if (pass.evidence) {
+          card.append(make("p", "mt-2 break-all text-xs text-muted", pass.evidence));
+        }
+        passedList.append(card);
+      }
+
       checksBody.replaceChildren();
       for (const check of result.checks) {
         const item = items.get(check.id);
         const row = make("tr");
-        row.append(make("td", "align-top px-4 py-2", item?.title ?? check.id));
+        row.append(make("td", "align-top px-4 py-2", item?.title ?? checkLabel(check.id)));
         const statusCell = make("td", "align-top px-4 py-2");
         statusCell.append(badge(check.status));
         row.append(statusCell);

@@ -18,9 +18,9 @@ Status = Literal["PASS", "WARN", "FAIL", "NA"]
 Grade = Literal["A", "B", "C", "D", "F"]
 
 #: Bump on any breaking change (check id set, weights, summary fields).
-#: 2.0.0 (Step 3): the 20 canonical passive check ids and weights replaced the
-#: Step 2 placeholders — a breaking change for every cached document.
-SCHEMA_VERSION: Final[str] = "2.0.0"
+#: 2.1.0: adds ``environment``, ``public_evidence`` and
+#: ``summary.passed_highlights`` — additive for readers, new for the writer.
+SCHEMA_VERSION: Final[str] = "2.1.0"
 
 #: Static category allocation — never shrinks when checks return NA.
 CATEGORY_MAX: Final[dict[str, int]] = {"mail": 40, "web": 35, "domain": 25}

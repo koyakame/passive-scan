@@ -231,9 +231,26 @@ export async function writeCachedScan(env: Env, key: string, document: JsonObjec
 export const MASKED_EVIDENCE: JsonObject = { redacted: true };
 
 /**
+ * T0-safe projection of one check's evidence.
+ *
+ * The concrete public observations (`evidence.public`, produced by the origin)
+ * survive the T0 mask so the free report can show them beneath each finding;
+ * everything technical is dropped. `null` when the check carries no public
+ * projection, in which case the plain `{redacted: true}` placeholder is used.
+ */
+function publicEvidenceOf(evidence: unknown): JsonObject | null {
+  if (!isRecord(evidence)) return null;
+  const observations = evidence.public;
+  return Array.isArray(observations) && observations.length > 0
+    ? { redacted: true, public: observations }
+    : null;
+}
+
+/**
  * Presentation-layer tier masking, mirroring `backend/app/scoring/masker.py`:
- * T0 sees `{"redacted": true}` instead of the evidence. The stored document is
- * never mutated and never re-scanned (architecture §9).
+ * T0 sees the public observations (or `{"redacted": true}`) instead of the full
+ * evidence, while `result.public_evidence` is carried through untouched. The
+ * stored document is never mutated and never re-scanned (architecture §9).
  */
 export function applyTierMask(result: JsonObject): JsonObject {
   if (result.tier !== T0_TIER) return result;
@@ -242,7 +259,11 @@ export function applyTierMask(result: JsonObject): JsonObject {
     ...result,
     checks: checks.map((check) => {
       const entry = isRecord(check) ? check : {};
-      return { ...entry, evidence: { ...MASKED_EVIDENCE }, masked: true };
+      return {
+        ...entry,
+        evidence: publicEvidenceOf(entry.evidence) ?? { ...MASKED_EVIDENCE },
+        masked: true,
+      };
     }),
   };
 }

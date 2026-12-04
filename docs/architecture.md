@@ -259,6 +259,12 @@ final_score = min(raw_score, 適用されるキャップ上限の最小値)
 | `effort_minutes` | 修復工数の目安（1〜480 分）。 |
 | `required_context_vars` | `technical_spec` が参照する変数。`evidence` に存在しない場合は `N/A` を描画する。 |
 
+### 8.3 ドメイン固有エビデンスと環境スナップショット（scan_result 2.1.0）
+
+- `app/checks/observations.py` が受動観測を行う（DNS: MX/NS/TXT/`_dmarc`/`_mta-sts`/CAA/DS-DNSKEY、HTTP: ルートの GET と well-known 3 パス、TLS: ハンドシェイクのみ）。DNS 4 秒 / HTTP 5 秒で打ち切り、各プローブは独立に `NA` へ縮退する。SSRF ガード（`validate_target`）を通らないターゲットには一切接続しない。検証 TXT のトークンは常に `<redacted>`。
+- `app/checks/pipeline.py` が観測 → 20 チェック判定を決定的に組み立てる（LLM・乱数・時計なし）。`USE_MOCK_SCANNER=true` または `PASSIVE_LOOKUPS_ENABLED=false` では固定 fixture プロファイル（`source="fixture"`）を使い、テストはネットワークに触れない。
+- `scan_result` 2.1.0 で `environment`（mail_provider / edge / tls）、`public_evidence`（T0 でも保持）、`summary.passed_highlights`（カテゴリ分散した PASS 3 件）を追加し、`top_critical_issues` もカテゴリのラウンドロビンで選ぶ。
+
 ## 9. T0 マスキングと T1 アップグレード
 
 T0 でもオリジンは 20 チェックすべてを実行し、完全な結果（`masked: false`）を生成・保存する。

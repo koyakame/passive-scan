@@ -98,6 +98,8 @@ def _normalize(rdtype: str, rrset: Iterable[Any]) -> tuple[str, ...]:
             records.append(_text(rdata.address))
         elif rdtype == "CNAME":
             records.append(_text(rdata.target).rstrip(".").lower())
+        elif rdtype == "NS":
+            records.append(_text(rdata.target).rstrip(".").lower())
         elif rdtype == "CAA":
             records.append(
                 f"{rdata.flags} {_text(rdata.tag).strip().lower()} {_text(rdata.value).strip()}"
@@ -148,6 +150,9 @@ class AsyncDnsClient:
 
     async def query_cname(self, name: str) -> DnsResult:
         return await self._query(name, "CNAME")
+
+    async def query_ns(self, name: str) -> DnsResult:
+        return await self._query(name, "NS")
 
     async def query_caa(self, name: str) -> DnsResult:
         return await self._query(name, "CAA")

@@ -8,8 +8,11 @@ Rules (locked, see memory-bank/systemPatterns.md):
 * ``final_score = min(raw_score, strictest triggered cap ceiling)``.
 * grades: A 90-100, B 75-89, C 60-74, D 40-59, F 0-39 (aligned with the caps:
   59 -> D, 69 -> C).
-* ``top_critical_issues``: highest-weight ``FAIL`` checks first, ``WARN`` checks
-  fill the remaining slots, max 3.
+* ``top_critical_issues``: ``FAIL`` checks first, ``WARN`` afterwards; within each
+  status the slots are filled round-robin across categories (best candidate of
+  every category first), so one category can never monopolise all three slots.
+* ``passed_highlights``: the same round-robin over ``PASS`` checks, with the
+  concrete observed value, so the free report always shows what already works.
 
 No wall clock, no randomness, no LLM: identical input => identical output.
 """
@@ -17,7 +20,7 @@ No wall clock, no randomness, no LLM: identical input => identical output.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Sequence
+from typing import Any, Mapping, Sequence
 
 from app.schemas.scan import (
     CategoryScoreDomain,
@@ -26,12 +29,16 @@ from app.schemas.scan import (
     CategoryScores,
     CheckResult,
     CriticalIssue,
+    PassedHighlight,
     ScanSummary,
 )
 from app.scoring.registry import CHECKS_BY_ID, Grade, Status
 
 GRADE_THRESHOLDS: tuple[tuple[int, Grade], ...] = ((90, "A"), (75, "B"), (60, "C"), (40, "D"))
 MAX_CRITICAL_ISSUES = 3
+MAX_PASSED_HIGHLIGHTS = 3
+#: Longest observed value copied into a passed highlight (schema bound is 200).
+MAX_HIGHLIGHT_CHARS = 200
 
 
 @dataclass(frozen=True, slots=True)
@@ -82,12 +89,66 @@ def triggered_caps(checks: Sequence[CheckResult]) -> list[CapRule]:
     return sorted(fired, key=lambda rule: (rule.ceiling, rule.id))
 
 
+def _by_weight(check: CheckResult) -> tuple[int, str]:
+    """Sort key: heaviest first, then canonical id (ids are unique, so stable)."""
+    return (-check.points_max, check.id)
+
+
+def balanced_selection(checks: Sequence[CheckResult], limit: int) -> list[CheckResult]:
+    """Round-robin across categories, best candidate of each category first.
+
+    One category can never fill every slot as long as another category has a
+    candidate: round 1 takes the best of each category, round 2 the next one,
+    and so on. Ties are broken by the canonical check id, so the output is a
+    pure function of the input set.
+    """
+    groups: dict[str, list[CheckResult]] = {}
+    for check in checks:
+        groups.setdefault(check.category, []).append(check)
+    for bucket in groups.values():
+        bucket.sort(key=_by_weight)
+
+    selected: list[CheckResult] = []
+    while groups and len(selected) < limit:
+        heads = sorted(groups.items(), key=lambda item: _by_weight(item[1][0]))
+        for category, bucket in heads:
+            if len(selected) >= limit:
+                break
+            selected.append(bucket.pop(0))
+            if not bucket:
+                del groups[category]
+    return selected
+
+
 def ranked_issues(checks: Sequence[CheckResult]) -> list[CheckResult]:
-    """``FAIL`` checks first (weight desc, id asc), then ``WARN``; at most 3."""
-    by_weight = lambda check: (-check.points_max, check.id)  # noqa: E731
-    fails = sorted((check for check in checks if check.status == "FAIL"), key=by_weight)
-    warns = sorted((check for check in checks if check.status == "WARN"), key=by_weight)
-    return [*fails, *warns][:MAX_CRITICAL_ISSUES]
+    """Category-balanced ``FAIL`` checks first, ``WARN`` checks filling the rest."""
+    fails = balanced_selection([check for check in checks if check.status == "FAIL"], MAX_CRITICAL_ISSUES)
+    remaining = MAX_CRITICAL_ISSUES - len(fails)
+    if remaining <= 0:
+        return fails
+    warns = balanced_selection(
+        [check for check in checks if check.status == "WARN"], remaining
+    )
+    return [*fails, *warns]
+
+
+def ranked_passes(checks: Sequence[CheckResult]) -> list[CheckResult]:
+    """Category-balanced ``PASS`` checks surfaced as passed highlights."""
+    return balanced_selection(
+        [check for check in checks if check.status == "PASS"], MAX_PASSED_HIGHLIGHTS
+    )
+
+
+def observed_detail(check: CheckResult) -> str:
+    """Concrete observed value behind one check, as reported in ``evidence``."""
+    evidence: Any = check.evidence
+    if not isinstance(evidence, Mapping):
+        return ""
+    observed = evidence.get("observed")
+    if not isinstance(observed, Mapping):
+        return ""
+    detail = observed.get("detail")
+    return str(detail)[:MAX_HIGHLIGHT_CHARS] if detail else ""
 
 
 def calculate_scan_summary(checks: Sequence[CheckResult]) -> ScanSummary:
@@ -122,6 +183,15 @@ def calculate_scan_summary(checks: Sequence[CheckResult]) -> ScanSummary:
                 rule_key=CHECKS_BY_ID[check.id].rule_key,
             )
             for check in ranked_issues(checks)
+        ],
+        passed_highlights=[
+            PassedHighlight(
+                check_id=check.id,
+                category=check.category,
+                rule_key=CHECKS_BY_ID[check.id].rule_key,
+                evidence=observed_detail(check),
+            )
+            for check in ranked_passes(checks)
         ],
     )
 

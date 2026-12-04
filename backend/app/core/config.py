@@ -114,11 +114,19 @@ class Settings(BaseSettings):
     redis_url: str = "redis://127.0.0.1:6379/0"
     worker_concurrency: int = Field(default=5, ge=1, le=64)
     internal_api_secret: str = Field(default="", repr=False)
-    scan_timeout_seconds: int = Field(default=5, ge=1, le=300)
+    #: Wall-clock budget of one live scan: DNS 4s + HTTP 5s + TLS 5s run
+    #: concurrently, and the well-known probes are gathered, so 60s leaves room
+    #: for a slow target without ARQ killing the job.
+    scan_timeout_seconds: int = Field(default=60, ge=1, le=300)
     result_ttl_seconds: int = Field(default=3600, ge=60, le=604_800)
     #: Production runs the real 20-check engine (``False``). Tests flip this to
     #: ``True`` to run the deterministic mock scanner without network access.
     use_mock_scanner: bool = False
+    #: Real passive probes (DNS + one HTTPS GET + TLS handshake) in the worker.
+    #: Offline environments (CI, air-gapped demos) set ``PASSIVE_LOOKUPS_ENABLED=false``
+    #: to run on the fixed fixture profile instead. Never a synthetic per-domain
+    #: profile: the fixture is constant and marked ``source="fixture"``.
+    passive_lookups_enabled: bool = True
 
     # --- axis 1: service tiers (all off by default: T0 only) --------------
     enable_t1_billing: bool = False
