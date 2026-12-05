@@ -15,7 +15,7 @@ import httpx
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 
-from app.checks.ct_log import summarize_ct_rows
+from app.checks.ct_log import ct_profile, summarize_ct_rows
 from app.checks.dkim import dkim_profile
 from app.checks.observations import EXAMPLE_DOMAIN, fixture_observations
 from app.checks.pipeline import derive_statuses, public_observations
@@ -182,6 +182,77 @@ def test_ct_profile_warns_on_issuance_churn_only() -> None:
     assert profile.sprawl is True
     observations = replace(fixture_observations(EXAMPLE_DOMAIN), ct=profile)
     assert derive_statuses(observations)["DOM_CT_SUBDOMAIN_HYGIENE"] == "WARN"
+
+
+async def test_ct_empty_crt_sh_array_is_a_clean_observation() -> None:
+    """crt.sh 200 + ``[]`` (apex-only zone) is an observation, never ``NA``."""
+    queries: list[dict[str, str]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.url.host == "crt.sh"
+        queries.append(dict(request.url.params))
+        return httpx.Response(200, json=[])
+
+    profile = await ct_profile(EXAMPLE_DOMAIN, transport=httpx.MockTransport(handler))
+
+    assert queries == [{"q": EXAMPLE_DOMAIN, "output": "json"}]
+    assert profile is not None
+    assert (profile.total, profile.unique_names, profile.recent_90d) == (0, 0, 0)
+    assert profile.recent_365d == 0
+    assert profile.has_wildcard is False
+    observations = replace(fixture_observations(EXAMPLE_DOMAIN), ct=profile)
+    assert derive_statuses(observations)["DOM_CT_SUBDOMAIN_HYGIENE"] == "PASS"
+
+
+async def test_ct_profile_retries_then_falls_back_to_certspotter() -> None:
+    """crt.sh 503 twice -> one retry, then CertSpotter fills the same profile."""
+    hosts: list[str] = []
+    now = datetime.now(timezone.utc)
+    issuances = [
+        {
+            "dns_names": ["example.com", "www.example.com"],
+            "not_before": (now - timedelta(days=5)).isoformat(),
+        },
+        {
+            "dns_names": ["*.example.com"],
+            "not_before": (now - timedelta(days=200)).isoformat(),
+        },
+    ]
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        hosts.append(request.url.host)
+        if request.url.host == "crt.sh":
+            return httpx.Response(503)
+        assert request.url.params["domain"] == EXAMPLE_DOMAIN
+        assert request.url.params["include_subdomains"] == "true"
+        return httpx.Response(200, json=issuances)
+
+    profile = await ct_profile(
+        EXAMPLE_DOMAIN, transport=httpx.MockTransport(handler), retry_delay=0.0
+    )
+
+    assert hosts == ["crt.sh", "crt.sh", "api.certspotter.com"]
+    assert profile is not None
+    assert profile.total == 2
+    assert profile.unique_names == 3
+    assert profile.recent_90d == 1
+    assert profile.recent_365d == 2
+    assert profile.has_wildcard is True
+    observations = replace(fixture_observations(EXAMPLE_DOMAIN), ct=profile)
+    assert derive_statuses(observations)["DOM_CT_SUBDOMAIN_HYGIENE"] == "PASS"
+
+
+async def test_ct_profile_is_na_when_both_sources_fail() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(502)
+
+    profile = await ct_profile(
+        EXAMPLE_DOMAIN, transport=httpx.MockTransport(handler), retry_delay=0.0
+    )
+
+    assert profile is None
+    observations = replace(fixture_observations(EXAMPLE_DOMAIN), ct=None)
+    assert derive_statuses(observations)["DOM_CT_SUBDOMAIN_HYGIENE"] == "NA"
 
 
 def _dkim_record(key_type: str, key: str) -> str:
