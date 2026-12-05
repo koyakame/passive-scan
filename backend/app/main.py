@@ -7,6 +7,9 @@ Routes:
                                       in-flight dedup; enqueues an ARQ job; ``202``.
   * ``GET  /api/v1/scans/{job_id}`` — ``X-Internal-Secret``; status and, once
                                       terminal, the complete (unmasked) result.
+  * ``GET  /api/v1/reports/{scan_id}`` — ``X-Internal-Secret``; T1 full report
+                                      (unmasked evidence + technical steps), with
+                                      a deterministic ``sample`` fixture.
 
 The origin exposes no public docs and no ``/openapi.json``: the only client is the
 Cloudflare edge reached through the Tunnel.
@@ -21,7 +24,7 @@ from typing import Awaitable, Callable
 from fastapi import FastAPI
 
 from app import __version__
-from app.api.v1 import health, scans
+from app.api.v1 import health, reports, scans
 from app.core.config import Settings, get_settings
 from app.core.ssrf import Resolver
 from app.core.store import JobStore, RedisJobStore
@@ -82,6 +85,7 @@ def create_app(
     application.state.redis_pool = None
     application.include_router(health.router)
     application.include_router(scans.router)
+    application.include_router(reports.router)
     return application
 
 

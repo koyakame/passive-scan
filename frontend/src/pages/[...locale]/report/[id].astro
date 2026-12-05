@@ -1,0 +1,812 @@
+---
+/**
+ * T1 full report page (`/report/<id>/`, `/ja/report/<id>/`, `/zh-HK/report/<id>/`).
+ *
+ * The site is prerendered, so only the public preview (`sample`) is emitted at
+ * build time. Every other id is a UUID issued per scan and cannot be enumerated,
+ * so `public/_redirects` proxies those URLs onto this shell and the island below
+ * reads the id from `location.pathname`. Read access is decided by the edge
+ * unlock gate (`functions/api/report/[id].ts`), never by this page: it only
+ * fetches `/api/report/<id>` and renders whatever the API returned.
+ *
+ * Presentation differs from the marketing pages on purpose — a report is a
+ * document. It fixes its own navy/gold/emerald palette (`--rp-*` in the global
+ * style block, so dynamically created nodes are styled too) and switches to
+ * plain white for printing / PDF export. Copy comes from `ui.report` plus the
+ * shared `ui.result` / `ui.status` / `ui.grade` vocabulary; per-check
+ * remediation is served by the origin in `result.rendered`, so the trilingual
+ * YAML dictionary stays the single source of truth (architecture §8.2).
+ */
+import "~/styles/global.css";
+import {
+  DEFAULT_LOCALE,
+  LOCALES,
+  getUi,
+  localePath,
+  resolveLocale,
+} from "~/i18n/ui";
+
+/** Public preview id, mirroring `SAMPLE_SCAN_ID` in `functions/_shared.ts`. */
+const SAMPLE_REPORT_ID = "sample";
+
+export function getStaticPaths() {
+  // The literal is repeated here on purpose: Astro hoists `getStaticPaths` into
+  // its own module, so a frontmatter constant is not in scope at build time.
+  return [
+    { params: { locale: undefined, id: "sample" } },
+    ...LOCALES.filter((locale) => locale !== DEFAULT_LOCALE).map((locale) => ({
+      params: { locale, id: "sample" },
+    })),
+  ];
+}
+
+const locale = resolveLocale(Astro.params.locale);
+const strings = getUi(locale);
+const copy = strings.report;
+const siteUrl = new URL(
+  import.meta.env.PUBLIC_SITE_URL || Astro.site?.toString() || "https://passive-scan.pages.dev",
+);
+const canonicalHref = new URL(localePath(`/report/${SAMPLE_REPORT_ID}`, locale), siteUrl)
+  .href;
+const homeHref = localePath("/", locale);
+const buildYear = new Date().getFullYear();
+const FAVICON =
+  "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath fill='%23d4af37' d='M16 2 4 7v9c0 7 5 12 12 14 7-2 12-7 12-14V7Z'/%3E%3Cpath fill='%230b1120' d='m9 16 3 3 7-7 2 2-9 9-5-5Z'/%3E%3C/svg%3E";
+---
+
+<!doctype html>
+<html lang={locale} dir="ltr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="dark" />
+    <title>{`${copy.title} | ${strings.site.name}`}</title>
+    <meta name="description" content={copy.description} />
+    <link rel="canonical" href={canonicalHref} />
+    <meta name="robots" content="index, follow" />
+    <link rel="icon" href={FAVICON} />
+<style is:global>
+  /*
+   * Report-only palette. `is:global` is required: the island creates nodes at
+   * runtime and Astro's scoped selectors would not match them. Every rule is
+   * rooted at `.rp`, which only this document sets on <body>.
+   */
+  .rp {
+    --rp-navy: #0b1120;
+    --rp-panel: #111827;
+    --rp-gold: #d4af37;
+    --rp-emerald: #10b981;
+    --rp-ink: #e7ecf5;
+    --rp-muted: #9aa6bd;
+    --rp-line: rgba(148, 163, 184, 0.18);
+    background: var(--rp-navy);
+    color: var(--rp-ink);
+    font-family: var(--font-sans);
+    margin: 0;
+    min-height: 100dvh;
+  }
+
+  .rp *,
+  .rp *::before,
+  .rp *::after {
+    box-sizing: border-box;
+  }
+
+  .rp-shell {
+    margin: 0 auto;
+    max-width: 60rem;
+    padding: 2rem 1.25rem 4rem;
+  }
+
+  .rp-topbar {
+    align-items: center;
+    border-bottom: 1px solid var(--rp-line);
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+    justify-content: space-between;
+    padding-bottom: 1.25rem;
+  }
+
+  .rp-brand {
+    align-items: center;
+    color: var(--rp-ink);
+    display: inline-flex;
+    font-weight: 600;
+    gap: 0.5rem;
+    text-decoration: none;
+  }
+
+  .rp-brand-dot {
+    background: var(--rp-gold);
+    border-radius: 999px;
+    height: 0.6rem;
+    width: 0.6rem;
+  }
+
+  .rp-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+  }
+
+  .rp-btn {
+    background: transparent;
+    border: 1px solid rgba(212, 175, 55, 0.55);
+    border-radius: 0.5rem;
+    color: var(--rp-gold);
+    cursor: pointer;
+    font: inherit;
+    font-size: 0.875rem;
+    padding: 0.4rem 0.9rem;
+    text-decoration: none;
+  }
+
+  .rp-btn:hover {
+    background: rgba(212, 175, 55, 0.12);
+  }
+
+  .rp-h1 {
+    font-size: clamp(1.5rem, 3vw, 2.1rem);
+    margin: 0.75rem 0 0;
+  }
+  .rp-h2 {
+    font-size: 1.15rem;
+    margin: 0;
+  }
+  .rp-h3 {
+    font-size: 1rem;
+    margin: 0;
+  }
+
+  .rp-muted {
+    color: var(--rp-muted);
+  }
+  .rp-gold {
+    color: var(--rp-gold);
+  }
+  .rp-emerald {
+    color: var(--rp-emerald);
+  }
+  .rp-label {
+    color: var(--rp-muted);
+    font-size: 0.72rem;
+    letter-spacing: 0.05em;
+    margin: 0;
+    text-transform: uppercase;
+  }
+  .rp-meta {
+    font-size: 0.8rem;
+    margin: 0.6rem 0 0;
+  }
+  .rp-right {
+    text-align: right;
+  }
+
+  .rp-card {
+    background: linear-gradient(180deg, rgba(17, 24, 39, 0.94), rgba(17, 24, 39, 0.74));
+    border: 1px solid var(--rp-line);
+    border-radius: 0.9rem;
+    padding: 1.25rem;
+  }
+  .rp-card--flush {
+    overflow-x: auto;
+    padding: 0;
+  }
+
+  .rp-grid {
+    display: grid;
+    gap: 1rem;
+  }
+  .rp-grid--3 {
+    grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr));
+  }
+  .rp-stack {
+    display: grid;
+    gap: 0.85rem;
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+  .rp-mt {
+    margin-top: 1.75rem;
+  }
+  .rp-mt-sm {
+    margin-top: 0.6rem;
+  }
+
+  .rp-num {
+    font-size: 2.4rem;
+    font-variant-numeric: tabular-nums;
+    font-weight: 600;
+    margin: 0.25rem 0 0;
+  }
+  .rp-badge-row {
+    align-items: center;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+  }
+  .rp-badge {
+    border: 1px solid var(--rp-line);
+    border-radius: 999px;
+    font-size: 0.72rem;
+    padding: 0.15rem 0.6rem;
+  }
+  .rp-badge--gold {
+    background: rgba(212, 175, 55, 0.1);
+    border-color: rgba(212, 175, 55, 0.5);
+    color: var(--rp-gold);
+  }
+  .rp-badge--emerald {
+    border-color: rgba(16, 185, 129, 0.5);
+    color: var(--rp-emerald);
+  }
+  .rp-badge--muted {
+    color: var(--rp-muted);
+  }
+
+  .rp-status {
+    border: 1px solid;
+    border-radius: 999px;
+    font-size: 0.72rem;
+    padding: 0.1rem 0.5rem;
+    white-space: nowrap;
+  }
+  .rp-status--PASS {
+    border-color: rgba(16, 185, 129, 0.5);
+    color: var(--rp-emerald);
+  }
+  .rp-status--WARN {
+    border-color: rgba(212, 175, 55, 0.5);
+    color: var(--rp-gold);
+  }
+  .rp-status--FAIL {
+    background: rgba(248, 113, 113, 0.12);
+    border-color: rgba(248, 113, 113, 0.6);
+    color: #fecaca;
+  }
+  .rp-status--NA {
+    border-color: var(--rp-line);
+    color: var(--rp-muted);
+  }
+
+  .rp-item-head {
+    align-items: flex-start;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    justify-content: space-between;
+  }
+
+  .rp-code {
+    background: rgba(11, 17, 32, 0.86);
+    border: 1px solid var(--rp-line);
+    border-radius: 0.5rem;
+    color: #cdd6e6;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 0.78rem;
+    line-height: 1.55;
+    margin: 0.35rem 0 0;
+    overflow-x: auto;
+    padding: 0.65rem 0.75rem;
+    white-space: pre-wrap;
+    word-break: break-all;
+  }
+
+  .rp-table {
+    border-collapse: collapse;
+    font-size: 0.875rem;
+    width: 100%;
+  }
+  .rp-table th,
+  .rp-table td {
+    border-bottom: 1px solid var(--rp-line);
+    padding: 0.5rem 0.85rem;
+    text-align: left;
+    vertical-align: top;
+  }
+  .rp-table th {
+    color: var(--rp-muted);
+    font-weight: 500;
+  }
+  .rp-table tbody tr:last-child td {
+    border-bottom: 0;
+  }
+
+  .rp-list {
+    margin: 0.4rem 0 0;
+    padding-inline-start: 1.1rem;
+  }
+  .rp-status-line {
+    margin: 1.5rem 0 0;
+  }
+  .rp-footer {
+    border-top: 1px solid var(--rp-line);
+    color: var(--rp-muted);
+    font-size: 0.8rem;
+    margin-top: 3rem;
+    padding-top: 1.25rem;
+  }
+  .rp-footer p {
+    margin: 0.25rem 0;
+  }
+
+  /* A report is meant to be printed or saved as a PDF: white paper, no glass. */
+  @media print {
+    .rp {
+      background: #fff;
+      color: #000;
+    }
+    .rp-shell {
+      max-width: none;
+      padding: 0;
+    }
+    .rp-card {
+      background: #fff;
+      border-color: #d0d5dd;
+    }
+    .rp-muted,
+    .rp-label,
+    .rp-meta,
+    .rp-footer,
+    .rp-table th {
+      color: #444;
+    }
+    .rp-code {
+      background: #f8fafc;
+      border-color: #d0d5dd;
+      color: #111;
+    }
+    .rp-gold,
+    .rp-badge--gold {
+      color: #7a5c00;
+    }
+    .rp-emerald,
+    .rp-badge--emerald {
+      color: #046c4e;
+    }
+    .rp-status--FAIL {
+      background: none;
+      color: #b42318;
+    }
+    .rp-noprint {
+      display: none !important;
+    }
+    .rp-card,
+    .rp-table {
+      break-inside: avoid;
+    }
+  }
+</style>
+  </head>
+
+  <body class="rp" data-report data-locale={locale}>
+    <div class="rp-shell">
+      <header class="rp-topbar">
+        <a class="rp-brand" href={homeHref}>
+          <span class="rp-brand-dot" aria-hidden="true"></span>
+          {strings.site.name}
+        </a>
+        <div class="rp-actions rp-noprint">
+          <a class="rp-btn" href={homeHref}>{copy.backToScan}</a>
+          <button class="rp-btn" type="button" data-role="print" hidden>
+            {copy.print}
+          </button>
+        </div>
+      </header>
+
+      {/* Loading, locked and not-found states all land here. */}
+      <div class="rp-status-line" data-role="status" role="status" aria-live="polite">
+        <p class="rp-muted">{copy.loading}</p>
+      </div>
+
+      <section data-role="report" hidden aria-labelledby="report-heading">
+        <div>
+          <p class="rp-badge-row">
+            <span class="rp-badge rp-badge--gold">{copy.title}</span>
+            <span class="rp-badge rp-badge--muted" data-role="sample-badge" hidden>
+              {copy.sampleBadge}
+            </span>
+          </p>
+          <h1 id="report-heading" class="rp-h1" data-role="heading"></h1>
+          <p class="rp-muted">{copy.lead}</p>
+          <p class="rp-muted">
+            <span>{strings.result.scannedAtLabel}</span>
+            <time class="ms-1" data-role="scanned-at"></time>
+          </p>
+        </div>
+
+        <div class="rp-grid rp-grid--3 rp-mt">
+          <div class="rp-card">
+            <p class="rp-label">{strings.result.scoreLabel}</p>
+            <p class="rp-num rp-emerald" data-role="final-score"></p>
+            <p class="rp-label rp-mt-sm">{strings.result.gradeLabel}</p>
+            <p class="rp-badge-row rp-mt-sm">
+              <span class="rp-badge rp-badge--emerald" data-role="grade"></span>
+              <span class="rp-muted" data-role="grade-meaning"></span>
+            </p>
+            <div class="rp-mt-sm" data-role="cap-block" hidden>
+              <p class="rp-muted">
+                <span>{strings.result.rawScoreLabel}</span>
+                <span class="ms-1" data-role="raw-score"></span>
+              </p>
+              <p class="rp-muted">{strings.result.cappedNote}</p>
+              <ul class="rp-list rp-muted" data-role="cap-reasons"></ul>
+            </div>
+          </div>
+
+          <div class="rp-card">
+            <dl class="rp-grid">
+              {
+                (["mail", "web", "domain"] as const).map((category) => (
+                  <div>
+                    <dt class="rp-label">{strings.result.categories[category]}</dt>
+                    <dd class="rp-mt-sm tabular-nums" data-role={`category-${category}`} />
+                  </div>
+                ))
+              }
+            </dl>
+          </div>
+        </div>
+
+        <section class="rp-card rp-mt" data-role="snapshot" hidden>
+          <h2 class="rp-h2">{strings.result.snapshot.heading}</h2>
+          <dl class="rp-grid rp-grid--3 rp-mt-sm">
+            <div>
+              <dt class="rp-label">{strings.result.snapshot.mailProvider}</dt>
+              <dd class="rp-mt-sm" data-role="snapshot-mail"></dd>
+              <dd class="rp-meta rp-muted" data-role="snapshot-mail-evidence"></dd>
+            </div>
+            <div>
+              <dt class="rp-label">{strings.result.snapshot.dnsEdge}</dt>
+              <dd class="rp-mt-sm" data-role="snapshot-edge"></dd>
+              <dd class="rp-meta rp-muted" data-role="snapshot-edge-evidence"></dd>
+            </div>
+            <div>
+              <dt class="rp-label">{strings.result.snapshot.tlsCertificate}</dt>
+              <dd class="rp-mt-sm" data-role="snapshot-tls"></dd>
+              <dd class="rp-meta rp-muted" data-role="snapshot-tls-evidence"></dd>
+              <dd class="rp-meta rp-muted" data-role="snapshot-tls-days"></dd>
+            </div>
+          </dl>
+        </section>
+
+        <section class="rp-mt" aria-labelledby="report-findings-heading">
+          <h2 id="report-findings-heading" class="rp-h2">{copy.findingsHeading}</h2>
+          <p class="rp-muted rp-mt-sm" data-role="findings-empty" hidden>
+            {copy.findingsEmpty}
+          </p>
+          <ol class="rp-stack rp-mt" data-role="findings"></ol>
+          <p class="rp-meta" data-role="effort" hidden></p>
+        </section>
+
+        <section class="rp-mt" data-role="emails-section" hidden aria-labelledby="report-emails-heading">
+          <h2 id="report-emails-heading" class="rp-h2">{copy.emailsHeading}</h2>
+          <div class="rp-stack rp-mt" data-role="emails"></div>
+        </section>
+
+        <section class="rp-mt" aria-labelledby="report-checks-heading">
+          <h2 id="report-checks-heading" class="rp-h2">{copy.checksHeading}</h2>
+          <div class="rp-card rp-card--flush rp-mt">
+            <table class="rp-table">
+              <thead>
+                <tr>
+                  <th scope="col">{strings.result.columns.check}</th>
+                  <th scope="col">{strings.result.columns.status}</th>
+                  <th scope="col" class="rp-right">{strings.result.columns.points}</th>
+                </tr>
+              </thead>
+              <tbody data-role="checks"></tbody>
+            </table>
+          </div>
+        </section>
+
+      </section>
+
+      <footer class="rp-footer">
+        <p>{strings.footer.scanNote}</p>
+        <p>{strings.footer.disclaimer}</p>
+        <p>{strings.footer.copyright(buildYear)}</p>
+      </footer>
+    </div>
+  </body>
+</html>
+
+<script>
+  /**
+   * Report island.
+   *
+   * The id comes from `location.pathname`, not from `Astro.params`: real ids are
+   * UUIDs that cannot be enumerated at build time, so `public/_redirects` proxies
+   * them onto the prerendered shell. The token (issued with the purchase) is read
+   * from `?token=` and forwarded as `X-T1-Unlock-Token`. Every failure the gate
+   * reports — `REPORT_LOCKED`, `REPORT_NOT_FOUND`, `INVALID_REPORT_ID`, an origin
+   * outage — is rendered from `errorMessage()`, so no copy is invented here.
+   */
+  import { errorMessage, getUi, localePath, resolveLocale, type Locale } from "~/i18n/ui";
+  import {
+    fetchReport,
+    ScanApiError,
+    type CheckEntry,
+    type CheckStatus,
+    type RenderedItem,
+    type ReportResponse,
+    type ScanResultDocument,
+  } from "~/lib/scan-client";
+
+  /** Public preview id; every other id must be a scan UUID. */
+  const SAMPLE_REPORT_ID = "sample";
+  const SCAN_ID_PATTERN =
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+  function make<K extends keyof HTMLElementTagNameMap>(
+    tag: K,
+    className?: string,
+    text?: string,
+  ): HTMLElementTagNameMap[K] {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined) node.textContent = text;
+    return node;
+  }
+
+  function requireEl<T extends Element>(root: ParentNode, selector: string): T {
+    const node = root.querySelector<T>(selector);
+    if (!node) throw new Error(`the report page is missing ${selector}`);
+    return node;
+  }
+
+  /** Report id of the current URL (`/report/<id>/`, locale prefix optional). */
+  function reportIdFromPath(pathname: string): string {
+    const segments = pathname.split("/").filter(Boolean);
+    const index = segments.lastIndexOf("report");
+    if (index < 0) return "";
+    const raw = segments[index + 1] ?? "";
+    try {
+      return decodeURIComponent(raw);
+    } catch {
+      return raw;
+    }
+  }
+
+  /** `scanned_at` is ISO 8601; an unparsable value is shown verbatim. */
+  function formatTimestamp(value: string, locale: string): string {
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return value;
+    try {
+      return new Intl.DateTimeFormat(locale, {
+        dateStyle: "medium",
+        timeStyle: "short",
+      }).format(date);
+    } catch {
+      return value;
+    }
+  }
+
+  const root = document.querySelector<HTMLElement>("[data-report]");
+  if (root) void setup(root);
+
+  async function setup(root: HTMLElement): Promise<void> {
+    const locale = resolveLocale(root.dataset.locale);
+    const strings = getUi(locale);
+    const copy = strings.report;
+
+    const status = requireEl<HTMLElement>(root, '[data-role="status"]');
+    const section = requireEl<HTMLElement>(root, '[data-role="report"]');
+    const printButton = requireEl<HTMLButtonElement>(root, '[data-role="print"]');
+    printButton.addEventListener("click", () => window.print());
+
+    // Every non-200 answer lands here; a locked report also gets the hint that
+    // explains which link opens it.
+    const fail = (code: string | null, message: string): void => {
+      status.replaceChildren();
+      if (code === "REPORT_LOCKED") {
+        status.append(make("h1", "rp-h1 rp-gold", copy.lockedHeading));
+        status.append(make("p", "rp-muted", message));
+        status.append(make("p", "rp-muted", strings.result.reportCta.unlockHint));
+      } else {
+        status.append(make("p", "rp-muted", message));
+      }
+      const back = make("a", "rp-btn", copy.backToScan);
+      back.href = localePath("/", locale);
+      const wrap = make("p", "rp-mt");
+      wrap.append(back);
+      status.append(wrap);
+      section.hidden = true;
+      printButton.hidden = true;
+    };
+
+    const scanId = reportIdFromPath(window.location.pathname);
+    if (scanId !== SAMPLE_REPORT_ID && !SCAN_ID_PATTERN.test(scanId)) {
+      fail("INVALID_REPORT_ID", errorMessage(locale, "INVALID_REPORT_ID"));
+      return;
+    }
+
+    const token = new URLSearchParams(window.location.search).get("token");
+
+    let report: ReportResponse;
+    try {
+      report = await fetchReport({ scanId, locale, token });
+    } catch (error) {
+      fail(
+        error instanceof ScanApiError ? error.code : null,
+        errorMessage(locale, error instanceof ScanApiError ? error.code : null),
+      );
+      return;
+    }
+
+    if (!report.result) {
+      fail("REPORT_NOT_FOUND", errorMessage(locale, "REPORT_NOT_FOUND"));
+      return;
+    }
+
+    status.replaceChildren();
+    render(root, report.result, { locale, sample: scanId === SAMPLE_REPORT_ID });
+    printButton.hidden = false;
+    section.hidden = false;
+  }
+
+  /** Fill the report shell from the T1 document the origin already rendered. */
+  function render(
+    root: HTMLElement,
+    result: ScanResultDocument,
+    options: { locale: Locale; sample: boolean },
+  ): void {
+    const strings = getUi(options.locale);
+    const copy = strings.report;
+    const summary = result.summary;
+    // Origin-rendered copy keyed by check id; never duplicated in `~/i18n/ui`.
+    const items = new Map<string, RenderedItem>(
+      (result.rendered?.items ?? []).map((item) => [item.check_id, item]),
+    );
+    const checksById = new Map<string, CheckEntry>(
+      result.checks.map((check) => [check.id, check]),
+    );
+    const checkLabels = strings.result.checkLabels as Record<string, string>;
+    const checkLabel = (id: string): string => checkLabels[id] ?? id;
+
+    const set = (role: string, text: string): void => {
+      const node = root.querySelector<HTMLElement>(`[data-role="${role}"]`);
+      if (node) node.textContent = text;
+    };
+
+    const badge = (status: CheckStatus): HTMLElement =>
+      make("span", `rp-status rp-status--${status}`, strings.status[status]);
+
+    set("heading", copy.heading(result.domain));
+    const scannedAt = requireEl<HTMLTimeElement>(root, '[data-role="scanned-at"]');
+    scannedAt.dateTime = result.scanned_at;
+    scannedAt.textContent = formatTimestamp(result.scanned_at, options.locale);
+    requireEl<HTMLElement>(root, '[data-role="sample-badge"]').hidden = !options.sample;
+    // "Save as PDF" uses the document title as the file name.
+    document.title = `${copy.heading(result.domain)} | ${strings.site.name}`;
+
+    set("final-score", String(summary.final_score));
+    set("grade", summary.grade);
+    set("grade-meaning", strings.grade[summary.grade]);
+
+    for (const category of ["mail", "web", "domain"] as const) {
+      const score = summary.category_scores[category];
+      set(
+        `category-${category}`,
+        score ? strings.result.categoryPoints(score.earned, score.max) : strings.status.NA,
+      );
+    }
+
+    const explanations = result.rendered?.cap_explanations ?? [];
+    requireEl<HTMLElement>(root, '[data-role="cap-block"]').hidden =
+      summary.applied_caps.length === 0 && explanations.length === 0;
+    set("raw-score", String(summary.raw_score));
+    requireEl<HTMLElement>(root, '[data-role="cap-reasons"]').replaceChildren(
+      ...explanations.map((text) => make("li", undefined, text)),
+    );
+
+    const environment = result.environment;
+    requireEl<HTMLElement>(root, '[data-role="snapshot"]').hidden = !environment;
+    if (environment) {
+      set("snapshot-mail", environment.mail_provider.provider);
+      set("snapshot-mail-evidence", environment.mail_provider.evidence);
+      set("snapshot-edge", environment.edge.provider);
+      set("snapshot-edge-evidence", environment.edge.evidence);
+      set("snapshot-tls", environment.tls.issuer);
+      set("snapshot-tls-evidence", environment.tls.evidence);
+      set(
+        "snapshot-tls-days",
+        strings.result.snapshot.daysRemaining(environment.tls.days_remaining),
+      );
+    }
+
+    // Findings: one card per FAIL/WARN with the full T1 payload — evidence,
+    // technical fix and verification step — all as text nodes (never innerHTML).
+    const findingsList = requireEl<HTMLOListElement>(root, '[data-role="findings"]');
+    findingsList.replaceChildren();
+    const renderedItems = result.rendered?.items ?? [];
+    for (const item of renderedItems) {
+      const check = checksById.get(item.check_id);
+      const card = make("li", "rp-card");
+      const head = make("div", "rp-item-head");
+      head.append(make("h3", "rp-h3", item.title));
+      head.append(badge(item.status));
+      card.append(head);
+      if (item.description) card.append(make("p", "rp-mt-sm", item.description));
+      if (item.impact_explanation) {
+        card.append(make("p", "rp-mt-sm rp-muted", item.impact_explanation));
+      }
+      if (item.action_summary) card.append(make("p", "rp-mt-sm", item.action_summary));
+
+      if (item.technical_spec) {
+        const block = make("div", "rp-mt-sm");
+        block.append(make("p", "rp-label", copy.technicalSpecLabel));
+        block.append(make("pre", "rp-code", item.technical_spec));
+        card.append(block);
+      }
+      if (item.verification_step) {
+        const block = make("div", "rp-mt-sm");
+        block.append(make("p", "rp-label", copy.verificationLabel));
+        block.append(make("pre", "rp-code", item.verification_step));
+        card.append(block);
+      }
+      if (check) {
+        const block = make("div", "rp-mt-sm");
+        block.append(make("p", "rp-label", copy.evidenceHeading));
+        block.append(make("pre", "rp-code", JSON.stringify(check.evidence, null, 2)));
+        card.append(block);
+      }
+
+      const meta = [item.role_label, item.status_label];
+      if (item.effort_minutes > 0) meta.push(copy.effortLabel(item.effort_minutes));
+      card.append(make("p", "rp-meta rp-muted", meta.filter(Boolean).join(" ・ ")));
+      findingsList.append(card);
+    }
+    requireEl<HTMLElement>(root, '[data-role="findings-empty"]').hidden =
+      renderedItems.length > 0;
+
+    const effort = result.rendered?.total_effort_minutes ?? 0;
+    const effortNote = requireEl<HTMLElement>(root, '[data-role="effort"]');
+    effortNote.hidden = effort <= 0;
+    if (effort > 0) effortNote.textContent = copy.effortLabel(effort);
+
+    // Vendor instructions: one card per assignee role, already localized by the
+    // origin's deterministic template renderer (no LLM on this path).
+    const emails = result.rendered?.emails ?? [];
+    const emailsList = requireEl<HTMLElement>(root, '[data-role="emails"]');
+    requireEl<HTMLElement>(root, '[data-role="emails-section"]').hidden = emails.length === 0;
+    emailsList.replaceChildren();
+    for (const email of emails) {
+      const card = make("article", "rp-card");
+      card.append(make("h3", "rp-h3", email.role_label));
+      const meta = [copy.emailItemsLabel(email.item_count)];
+      if (email.total_effort_minutes > 0) {
+        meta.push(copy.effortLabel(email.total_effort_minutes));
+      }
+      card.append(make("p", "rp-meta rp-muted", meta.join(" ・ ")));
+      card.append(make("p", "rp-label rp-mt-sm", copy.emailSubjectLabel));
+      card.append(make("p", undefined, email.subject));
+      card.append(make("pre", "rp-code", email.body));
+      emailsList.append(card);
+    }
+
+    const checksBody = requireEl<HTMLElement>(root, '[data-role="checks"]');
+    checksBody.replaceChildren();
+    for (const check of result.checks) {
+      const item = items.get(check.id);
+      const row = make("tr");
+      row.append(make("td", undefined, item?.title ?? checkLabel(check.id)));
+      const statusCell = make("td");
+      statusCell.append(badge(check.status));
+      row.append(statusCell);
+      row.append(
+        make(
+          "td",
+          "rp-right tabular-nums",
+          strings.result.categoryPoints(check.points_earned, check.points_max),
+        ),
+      );
+      checksBody.append(row);
+    }
+
+  }
+
+</script>
+

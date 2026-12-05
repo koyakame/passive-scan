@@ -210,6 +210,15 @@ const ja = {
     maskedNote: "無料診断（T0）では、エビデンス全文と技術的な修復手順は非表示です。",
     upgradeNote:
       "T1 フルレポートでは、エビデンス全文・3 言語の修復手順・確認手順・PDF を提供します。保存済みの診断結果を再利用するため、再診断は不要です。",
+    reportCta: {
+      heading: "エビデンス全文と修復手順を確認する",
+      sealedTitle: "T1 レポートで公開",
+      sealedHint:
+        "項目名・エビデンス全文・技術的な修復手順は T1 フルレポートで公開されます。",
+      sample: "サンプルレポートを見る",
+      unlock: "この診断のフルレポートを開く",
+      unlockHint: "購入時に発行される解除リンクから開いてください。",
+    },
     effortNote: (minutes: number) => `想定作業時間 合計 ${minutes} 分`,
     passedHeading: "既に適合している項目",
     passedHint: "対象ドメインで実際に観測できた設定のうち、代表的なものを表示しています。",
@@ -265,6 +274,28 @@ const ja = {
       DOM_PUBLIC_TRUST_FILES: "公開検証ファイル",
     },
   },
+  report: {
+    title: "T1 フルレポート",
+    description:
+      "エビデンス全文・技術的な修復手順・確認手順・担当別の作業指示を含む T1 フルレポートです。",
+    heading: (domain: string) => `${domain} の T1 フルレポート`,
+    lead: "保存済みの診断結果を T1 表示で再構成しています。再診断は行いません。",
+    sampleBadge: "公開サンプル（example.com の固定データ）",
+    loading: "レポートを読み込んでいます…",
+    lockedHeading: "このレポートはロックされています",
+    findingsHeading: "検出項目と修復手順",
+    findingsEmpty: "対応が必要な項目はありません。",
+    evidenceHeading: "エビデンス全文",
+    technicalSpecLabel: "技術的な修復手順",
+    verificationLabel: "確認手順",
+    emailsHeading: "担当別の作業指示",
+    emailSubjectLabel: "件名",
+    emailItemsLabel: (count: number) => `${count} 件の項目`,
+    checksHeading: "20 項目の判定",
+    effortLabel: (minutes: number) => `想定作業時間 合計 ${minutes} 分`,
+    print: "印刷 / PDF 保存",
+    backToScan: "無料診断に戻る",
+  },
   status: {
     PASS: "適合",
     WARN: "推奨改善",
@@ -301,6 +332,11 @@ const ja = {
       RATE_LIMITED:
         "短時間に多くの診断が実行されました。しばらく時間をおいてから再度お試しください。",
       METHOD_NOT_ALLOWED: "この操作には対応していません。ページを再読み込みしてください。",
+      REPORT_LOCKED:
+        "このレポートはまだ解除されていません。購入時に発行された解除リンクから開いてください。",
+      REPORT_NOT_FOUND:
+        "この診断結果は保存されていません。24 時間のキャッシュ期限が切れた可能性があります。",
+      INVALID_REPORT_ID: "レポート ID が正しくありません。解除リンクを確認してください。",
     },
   },
   legal: {
@@ -548,6 +584,15 @@ const en: UiStrings = {
       "The free report (T0) hides the full evidence and the technical remediation steps.",
     upgradeNote:
       "The T1 full report adds the complete evidence, trilingual remediation and verification steps, and a PDF. It reuses the stored scan, so no rescan is needed.",
+    reportCta: {
+      heading: "See the full evidence and remediation steps",
+      sealedTitle: "Unlocked in the T1 report",
+      sealedHint:
+        "Check names, full evidence and technical remediation are published in the T1 full report.",
+      sample: "See a sample report",
+      unlock: "Open the full report for this scan",
+      unlockHint: "Open it from the unlock link issued with your purchase.",
+    },
     effortNote: (minutes: number) => `Estimated effort ${minutes} minutes in total`,
     passedHeading: "Checks this domain already passes",
     passedHint: "A representative sample of the settings actually observed on the target domain.",
@@ -603,6 +648,28 @@ const en: UiStrings = {
       DOM_PUBLIC_TRUST_FILES: "Public trust files",
     },
   },
+  report: {
+    title: "T1 full report",
+    description:
+      "The T1 full report: complete evidence, technical remediation, verification steps and instructions grouped by owner.",
+    heading: (domain: string) => `T1 full report for ${domain}`,
+    lead: "Rebuilt from the stored scan in the T1 presentation — no rescan is performed.",
+    sampleBadge: "Public sample (fixed example.com data)",
+    loading: "Loading the report…",
+    lockedHeading: "This report is locked",
+    findingsHeading: "Findings and remediation",
+    findingsEmpty: "No item needs action.",
+    evidenceHeading: "Full evidence",
+    technicalSpecLabel: "Technical fix",
+    verificationLabel: "How to verify",
+    emailsHeading: "Instructions by owner",
+    emailSubjectLabel: "Subject",
+    emailItemsLabel: (count: number) => `${count} items`,
+    checksHeading: "Result for all 20 checks",
+    effortLabel: (minutes: number) => `Estimated effort ${minutes} minutes in total`,
+    print: "Print / save as PDF",
+    backToScan: "Back to the free scan",
+  },
   status: {
     PASS: "Pass",
     WARN: "Recommended",
@@ -638,6 +705,11 @@ const en: UiStrings = {
       RATE_LIMITED:
         "Too many scans were started from this network. Please try again a little later.",
       METHOD_NOT_ALLOWED: "This action is not supported. Reload the page and try again.",
+      REPORT_LOCKED:
+        "This report is not unlocked yet. Open it from the unlock link issued with your purchase.",
+      REPORT_NOT_FOUND:
+        "That scan result is no longer stored — the 24-hour cache may have expired.",
+      INVALID_REPORT_ID: "That report id is not valid. Check the unlock link.",
     },
   },
   legal: {
@@ -878,6 +950,14 @@ const zhHK: UiStrings = {
     maskedNote: "免費檢測（T0）不顯示完整證據與技術修復步驟。",
     upgradeNote:
       "T1 完整報告提供完整證據、三語修復步驟、驗證步驟及 PDF，並沿用已儲存的檢測結果，毋須重新檢測。",
+    reportCta: {
+      heading: "查看完整證據與修復步驟",
+      sealedTitle: "於 T1 報告中公開",
+      sealedHint: "項目名稱、完整證據及技術修復步驟將於 T1 完整報告中公開。",
+      sample: "查看範例報告",
+      unlock: "開啟此檢測的完整報告",
+      unlockHint: "請透過購買時發出的解鎖連結開啟。",
+    },
     effortNote: (minutes: number) => `預計總工時 ${minutes} 分鐘`,
     passedHeading: "已符合的項目",
     passedHint: "顯示在目標域名上實際觀測到的設定中，具代表性的項目。",
@@ -933,6 +1013,27 @@ const zhHK: UiStrings = {
       DOM_PUBLIC_TRUST_FILES: "公開驗證檔案",
     },
   },
+  report: {
+    title: "T1 完整報告",
+    description: "T1 完整報告：完整證據、技術修復步驟、驗證步驟及按負責方整理的指示。",
+    heading: (domain: string) => `${domain} 的 T1 完整報告`,
+    lead: "以 T1 呈現方式重建已儲存的檢測結果，不會重新檢測。",
+    sampleBadge: "公開範例（example.com 固定資料）",
+    loading: "正在載入報告…",
+    lockedHeading: "此報告尚未解鎖",
+    findingsHeading: "檢出項目與修復步驟",
+    findingsEmpty: "沒有需要處理的項目。",
+    evidenceHeading: "完整證據",
+    technicalSpecLabel: "技術修復步驟",
+    verificationLabel: "驗證步驟",
+    emailsHeading: "按負責方整理的指示",
+    emailSubjectLabel: "主旨",
+    emailItemsLabel: (count: number) => `${count} 個項目`,
+    checksHeading: "20 個項目的判定",
+    effortLabel: (minutes: number) => `預計總工時 ${minutes} 分鐘`,
+    print: "列印 / 儲存為 PDF",
+    backToScan: "返回免費檢測",
+  },
   status: {
     PASS: "符合",
     WARN: "建議改善",
@@ -962,6 +1063,9 @@ const zhHK: UiStrings = {
       SCAN_LOOKUP_FAILED: "無法取得檢測結果，請稍後再試。",
       RATE_LIMITED: "此網絡短時間內已開始多次檢測，請稍後再試。",
       METHOD_NOT_ALLOWED: "不支援此操作，請重新載入頁面。",
+      REPORT_LOCKED: "此報告尚未解鎖，請透過購買時發出的解鎖連結開啟。",
+      REPORT_NOT_FOUND: "此檢測結果已不再儲存，可能已超過 24 小時快取期限。",
+      INVALID_REPORT_ID: "報告 ID 不正確，請確認解鎖連結。",
     },
   },
   legal: {

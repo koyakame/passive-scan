@@ -55,6 +55,12 @@ export interface Env {
   PUBLIC_SITE_URL?: string;
   PUBLIC_TURNSTILE_SITE_KEY?: string;
   TURNSTILE_SITE_KEY?: string;
+  /**
+   * Preview / local development only: one shared token that unlocks any real
+   * report. When set it makes every scan readable, so it must NEVER be added to
+   * the production Pages secrets.
+   */
+  T1_DEV_UNLOCK_TOKEN?: string;
 }
 
 export type JsonObject = Record<string, unknown>;
@@ -437,4 +443,99 @@ export async function verifyTurnstile(
 /** `job_id` of a cached document, when it carries one. */
 export function cachedJobId(document: JsonObject): string | null {
   return typeof document.job_id === "string" ? document.job_id : null;
+}
+
+/* -------------------------------------------------------------------------- */
+/* T1 report unlock (architecture §9)                                         */
+/* -------------------------------------------------------------------------- */
+
+/** A report is always served in the T1 presentation. */
+export const REPORT_TIER = "T1";
+
+/** Public preview id: `GET /api/report/sample` needs no unlock and no job. */
+export const SAMPLE_SCAN_ID = "sample";
+
+/** KV key prefix holding the unlock token of one scan (`t1_unlock:<scan_id>`). */
+export const T1_UNLOCK_KEY_PREFIX = "t1_unlock";
+
+/** Longest accepted unlock token; the issued value is a random URL-safe string. */
+export const MAX_UNLOCK_TOKEN_LENGTH = 256;
+
+const SCAN_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** `sample` or a scan UUID — anything else never reaches the origin. */
+export function isReportId(value: string): boolean {
+  return value === SAMPLE_SCAN_ID || SCAN_ID_PATTERN.test(value);
+}
+
+/** Whether the document is the public preview instead of a customer scan. */
+export function isSampleReportId(scanId: string): boolean {
+  return scanId === SAMPLE_SCAN_ID;
+}
+
+/** KV key of the unlock token issued for `scanId`. */
+export function t1UnlockKey(scanId: string): string {
+  return `${T1_UNLOCK_KEY_PREFIX}:${scanId}`;
+}
+
+/**
+ * Unlock token supplied with the request: the `X-T1-Unlock-Token` header (the
+ * report page's `fetch`) or the `token` query parameter (a link handed out after
+ * purchase). `null` when absent or longer than the accepted maximum.
+ */
+export function unlockTokenOf(request: Request): string | null {
+  const url = new URL(request.url);
+  const raw = (request.headers.get("X-T1-Unlock-Token") ?? url.searchParams.get("token") ?? "").trim();
+  return raw && raw.length <= MAX_UNLOCK_TOKEN_LENGTH ? raw : null;
+}
+
+/**
+ * Issued unlock token of `scanId`, or `null` while the report is still sealed.
+ * A KV outage reads as "locked": the endpoint fails closed.
+ */
+export async function readUnlockToken(env: Env, scanId: string): Promise<string | null> {
+  try {
+    const raw = (await env.SCAN_CACHE.get(t1UnlockKey(scanId))) ?? "";
+    const trimmed = raw.trim();
+    return trimmed || null;
+  } catch {
+    return null;
+  }
+}
+
+const TEXT_ENCODER_UNLOCK = new TextEncoder();
+
+/**
+ * Compare two secrets by their SHA-256 digests, so the loop always runs over a
+ * constant 32 bytes and no prefix comparison can leak the token's length.
+ */
+export async function secureEquals(candidate: string, expected: string): Promise<boolean> {
+  if (!candidate || !expected) return false;
+  const [leftDigest, rightDigest] = await Promise.all([
+    crypto.subtle.digest("SHA-256", TEXT_ENCODER_UNLOCK.encode(candidate)),
+    crypto.subtle.digest("SHA-256", TEXT_ENCODER_UNLOCK.encode(expected)),
+  ]);
+  const left = new Uint8Array(leftDigest);
+  const right = new Uint8Array(rightDigest);
+  let difference = 0;
+  for (let index = 0; index < left.length; index += 1) {
+    difference |= (left[index] ?? 0) ^ (right[index] ?? 0);
+  }
+  return difference === 0;
+}
+
+/**
+ * Whether `candidate` unlocks `scanId`.
+ *
+ * The edge alone decides read access: the token issued for that scan
+ * (`t1_unlock:<scan_id>` in KV) must match, or — in preview only — the shared
+ * `T1_DEV_UNLOCK_TOKEN`. Nothing else (job id, cache key, domain) is accepted,
+ * and the origin is never consulted for the decision.
+ */
+export async function isUnlocked(env: Env, scanId: string, candidate: string | null): Promise<boolean> {
+  if (!candidate) return false;
+  const devToken = (env.T1_DEV_UNLOCK_TOKEN ?? "").trim();
+  if (devToken && (await secureEquals(candidate, devToken))) return true;
+  const issued = await readUnlockToken(env, scanId);
+  return issued !== null && (await secureEquals(candidate, issued));
 }

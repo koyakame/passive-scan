@@ -416,6 +416,50 @@ export function fetchScan(options: FetchScanOptions): Promise<ScanResponse> {
   });
 }
 
+/**
+ * Envelope of `GET /api/report/:id` — the same shape as `ScanResponse`, plus the
+ * edge's unlock verdict and the T1 presentation already applied by the origin.
+ */
+export interface ReportResponse {
+  job_id: string;
+  status: ScanJobStatus;
+  domain: string | null;
+  locale: Locale;
+  tier: Tier;
+  cached: boolean;
+  /** Always `true` on a 200: a sealed report is rejected with `REPORT_LOCKED`. */
+  unlocked: boolean;
+  error_code: string | null;
+  result: ScanResultDocument | null;
+}
+
+export interface FetchReportOptions {
+  /** `sample` (public preview) or the UUID of an unlocked scan. */
+  scanId: string;
+  /** Re-renders `result.rendered` in this locale. */
+  locale: Locale;
+  /** Unlock token issued with the purchase; absent keeps the report sealed. */
+  token?: string | null;
+  signal?: AbortSignal;
+}
+
+/**
+ * `GET /api/report/:id` — T1 full report behind the edge unlock gate.
+ *
+ * The token travels in `X-T1-Unlock-Token` instead of the query string, so it is
+ * not repeated in a request line; the BFF accepts either form. The reply is
+ * `no-store` and already unmasked, so nothing here re-derives evidence.
+ */
+export function fetchReport(options: FetchReportOptions): Promise<ReportResponse> {
+  const query = new URLSearchParams({ locale: options.locale });
+  const headers: Record<string, string> = {};
+  if (options.token) headers["X-T1-Unlock-Token"] = options.token;
+  return requestJson<ReportResponse>(
+    `/api/report/${encodeURIComponent(options.scanId)}?${query.toString()}`,
+    { method: "GET", headers, signal: options.signal },
+  );
+}
+
 export interface PollScanOptions {
   jobId: string;
   locale: Locale;

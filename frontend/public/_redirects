@@ -1,0 +1,8 @@
+# The site is prerendered, so only the public preview (`/report/sample/`) exists
+# as an asset. A real report id is a UUID issued per scan, which cannot be
+# enumerated at build time, so every other `/report/<id>/` is proxied (200, URL
+# preserved) onto that shell: the page reads the id from `location.pathname` and
+# fetches `/api/report/<id>`, where the edge unlock gate decides read access.
+/report/* /report/sample/index.html 200
+/ja/report/* /ja/report/sample/index.html 200
+/zh-HK/report/* /zh-HK/report/sample/index.html 200

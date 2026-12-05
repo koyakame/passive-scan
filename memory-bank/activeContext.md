@@ -1,13 +1,20 @@
 # Active Context — Passive Scan (PS)
 
-## Done 2026-12-05 (CT log resilience)
-`app/checks/ct_log.py`: query is the bare domain (`q={domain}`, no `%.` prefix) so apex-only zones are covered; `crt.sh` 200 + `[]` is a clean profile (zeros, PASS), not NA.
-Timeout 12s + one retry after 1s on timeout or 429/502/503/504; fallback to `api.certspotter.com/v1/issuances?domain=…&include_subdomains=true&expand=dns_names` (6s) mapped into the identical `CtProfile`; NA only when both sources fail.
-`MAX_CT_ENTRIES_PARSED = 5000` bounds both sources; `CtProfile.total` added (certificate count); cumulative `recent_365d` and the 50-name/50-issuance WARN thresholds unchanged.
+## Done 2026-12-05 (Phase 2A backend + edge T1 report layer)
+- Origin: `app/reporting/report.py` (`build_report` / `build_sample_report`), `GET /api/v1/reports/{scan_id}?locale=` (404 `REPORT_NOT_FOUND`); tests `backend/tests/test_reporting.py`.
+- Edge: `functions/api/report/[id].ts` — `sample` public; real UUID ids need `t1_unlock:<id>` KV token (`X-T1-Unlock-Token` / `?token=`) or `T1_DEV_UNLOCK_TOKEN` (preview only), else `403 REPORT_LOCKED` before any origin call; `no-store`.
+- `_shared.ts`: `REPORT_TIER`, `SAMPLE_SCAN_ID`, `isReportId`, `t1UnlockKey`, `readUnlockToken`, `secureEquals`, `isUnlocked`; tests `frontend/tests/report_function.test.ts`.
 
-## Verified 2026-12-05
-`backend/.venv/bin/pytest backend/tests -q` → 122 passed (offline; +3 CT tests: `[]`, retry→CertSpotter, both-fail NA).
+## Done 2026-12-05 (Room-2 + Room-3 frontend)
+- `ScoreResult.astro`: top-3 titles sealed; CTA → `/report/sample`, unlock → `/report/<job_id>` (forwards an existing `?token=`).
+- `src/pages/[...locale]/report/[id].astro`: navy `#0B1120`/`#111827`, gold `#D4AF37`, emerald `#10B981`, `is:global` `.rp-*` glass cards, `@media print` white; prerenders only `sample`, id read from `location.pathname`.
+- `lib/scan-client.ts`: `fetchReport()` sends `X-T1-Unlock-Token` (never the query string); `public/_redirects` proxies `/report/*`, `/ja/report/*`, `/zh-HK/report/*` onto the sample shell (200, URL kept).
+- `i18n/ui.ts`: `report.*` copy (ja/en/zh-HK) + `REPORT_LOCKED` / `REPORT_NOT_FOUND` / `INVALID_REPORT_ID`.
 
 ## Next
-1) Read `memory-bank/activeContext.md` first next session. 2) Live smoke on a real domain (needs network) to confirm the NA rate drops.
+1) Unlock-token issuance (purchase → `t1_unlock:<scan_id>` KV write) is not implemented yet.
+2) Optional: server-side PDF export beyond browser print.
+
+## Verified 2026-12-05 — `astro check` 0 errors; `npm --prefix frontend test` 8 passed; `npm --prefix frontend run build` 12 pages incl. `/report/sample/`, `/ja/report/sample/`, `/zh-HK/report/sample/`; backend pytest 124 passed (previous run).
+
 
